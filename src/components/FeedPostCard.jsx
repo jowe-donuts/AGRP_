@@ -61,7 +61,7 @@ export default function FeedPostCard({
   return (
     <article
       data-slot="feed-post"
-      className="bg-white border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 transition-colors hover:border-[#CBD5E1]"
+      className="bg-white border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 lg:p-6 transition-colors hover:border-[#CBD5E1] lg:max-w-[640px]"
     >
       {/* Post Header: Avatar + Author + Timestamp + Status */}
       <div className="flex items-start justify-between gap-3 mb-3">

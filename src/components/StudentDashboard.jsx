@@ -355,7 +355,7 @@ export default function StudentDashboard({
         </aside>
 
         {/* Center Feed Stream */}
-        <main className="flex-1 max-w-[640px] w-full py-5 lg:py-6 space-y-4">
+        <main className="flex-1 max-w-[720px] w-full py-5 lg:py-8 space-y-4 lg:space-y-5">
           {isOfflineDemo && (
             <div className="px-4 py-2.5 rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] text-xs font-medium text-[#92400E]">
               Offline demo mode — showing sample feed posts.
@@ -642,77 +642,6 @@ export default function StudentDashboard({
             </div>
           )}
         </main>
-
-        {/* Right Rail: Trending & Campus Pulse (Desktop XL) */}
-        <aside className="hidden xl:block w-80 shrink-0 sticky top-0 h-screen py-6 space-y-4">
-          {/* Campus Stats Card */}
-          <div className="bg-white border border-[#E5E7EB] rounded-2xl p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-extrabold text-[#0F172A]">Campus Pulse</h2>
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#059669]">
-                <span className="w-2 h-2 rounded-full bg-[#10B981]" aria-hidden="true" />
-                Live
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="p-2.5 rounded-xl bg-[#F8FAFC]">
-                <p className="text-lg font-extrabold text-[#0F172A] tabular-nums">{items.length}</p>
-                <p className="text-[11px] font-medium text-[#64748B]">Posts</p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#FEF2F2]">
-                <p className="text-lg font-extrabold text-[#DC2626] tabular-nums">{lostCount}</p>
-                <p className="text-[11px] font-medium text-[#DC2626]">Lost</p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#ECFDF5]">
-                <p className="text-lg font-extrabold text-[#059669] tabular-nums">{foundCount}</p>
-                <p className="text-[11px] font-medium text-[#059669]">Found</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Urgent / AI-Matched Sightings */}
-          <div className="bg-white border border-[#E5E7EB] rounded-2xl p-4">
-            <div className="flex items-center gap-2 mb-3">
-              <TrendingUp className="w-4 h-4 text-[#FF4D2D]" aria-hidden="true" />
-              <h2 className="text-sm font-extrabold text-[#0F172A]">Urgent &amp; Matched</h2>
-            </div>
-            {trendingItems.length === 0 ? (
-              <p className="text-xs text-[#64748B]">No urgent sightings right now.</p>
-            ) : (
-              <div className="space-y-3">
-                {trendingItems.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onOpenMatchModal(item)}
-                    className="w-full text-left flex items-center gap-3 p-2 rounded-xl hover:bg-[#F8FAFC] transition-colors cursor-pointer"
-                  >
-                    {item.image ? (
-                      <img
-                        src={item.image}
-                        alt=""
-                        className="w-11 h-11 rounded-lg object-cover bg-[#F1F3F5] shrink-0"
-                      />
-                    ) : (
-                      <div className="w-11 h-11 rounded-lg bg-[#F1F3F5] shrink-0" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-[#0F172A] truncate">{item.title}</p>
-                      <p className="text-[11px] text-[#64748B] truncate">
-                        {item.location || 'Campus'} · {item.type}
-                      </p>
-                    </div>
-                    {item.matchScore && (
-                      <span className="text-[11px] font-mono font-bold text-[#FF4D2D] shrink-0">
-                        {item.matchScore}%
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </aside>
       </div>
 
       {/* Mobile Bottom Tab Bar */}

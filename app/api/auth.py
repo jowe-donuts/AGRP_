@@ -24,7 +24,9 @@ class UserCreate(BaseModel):
     email: EmailStr
     password: str
     full_name: Optional[str] = None
-    role: Role = Role.STUDENT
+
+    # No `role` field: all new accounts start as student.
+    # Privilege escalation to staff/admin must happen server-side only.
 
 
 class UserUpdate(BaseModel):
@@ -76,7 +78,7 @@ def register(user_in: UserCreate, session: Session = Depends(get_session)):
         email=user_in.email,
         hashed_password=hashed,
         full_name=user_in.full_name,
-        role=user_in.role,
+        role=Role.STUDENT,
     )
     session.add(user)
     session.commit()
@@ -158,8 +160,8 @@ def read_user(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """Get a user's public profile fields by user ID."""
-    if current_user.role not in [Role.STAFF, Role.ADMIN]:
+    """Get a user's public profile fields by user ID. Staff/admin can view any user; direct owner can view their own."""
+    if current_user.role not in [Role.STAFF, Role.ADMIN] and current_user.id != user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
 
     user = session.get(User, user_id)

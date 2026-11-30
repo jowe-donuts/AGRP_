@@ -1,154 +1,441 @@
-import React, { useState } from 'react';
-import { Loader } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import {
+  Loader,
+  X,
+  Camera,
+  Sparkles,
+  ShieldCheck,
+  ArrowRight,
+  Flame,
+  Users,
+} from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import { api } from '../services/api';
+import { transformItem } from '../utils/transformItem';
+import FeedPostCard from './FeedPostCard';
 
 export default function RedesignedLanding() {
-  const [isRegister, setIsRegister] = useState(false);
+  const { login, register } = useAuth();
+
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [showModal, setShowModal] = useState(false);
-  const { login, register } = useAuth();
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
+  const [liveItems, setLiveItems] = useState([]);
+  const [filterType, setFilterType] = useState('ALL');
+
+  useEffect(() => {
+    let cancelled = false;
+    api.items
+      .list({ size: 6 })
+      .then((res) => {
+        if (!cancelled && Array.isArray(res) && res.length > 0) {
+          setLiveItems(res.map(transformItem));
+        }
+      })
+      .catch(() => {
+        // No fallback items; show empty state when the backend is offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authModalOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setAuthModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [authModalOpen]);
+
+  const openAuthModal = (signUpMode = false) => {
+    setIsSignUp(signUpMode);
     setError('');
+    setAuthModalOpen(true);
+  };
+
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
     try {
-      const result = isRegister
-        ? await register(email, password, fullName)
-        : await login(email, password);
-      if (result.success) {
-        window.location.reload();
+      let result;
+      if (isSignUp) {
+        if (!fullName.trim()) {
+          setError('Please enter your full name.');
+          setLoading(false);
+          return;
+        }
+        result = await register(email, password, fullName);
       } else {
-        setError(result.error || 'Authentication failed');
+        result = await login(email, password);
+      }
+
+      if (result && result.success === false) {
+        setError(result.error || 'Authentication failed. Please check your credentials.');
+        setLoading(false);
+        return;
+      }
+
+      setAuthModalOpen(false);
+      setEmail('');
+      setPassword('');
+      setFullName('');
+
+      // Auto-route staff/admin to their dashboard
+      const role = result?.user?.role;
+      if (role === 'admin' || role === 'staff') {
+        window.location.hash = '/admin';
+      } else {
+        window.location.hash = '/';
       }
     } catch (err) {
-      setError(err.message || 'An error occurred');
+      setError(err.message || 'Authentication failed. Please check your credentials.');
     } finally {
       setLoading(false);
     }
   };
 
-  const sampleItems = [
-    { id: 1, type: 'LOST', title: 'Black iPhone 14 Pro', location: 'Library, 3rd Floor', date: 'Oct 28', image: 'https://picsum.photos/id/669/400/500?grayscale' },
-    { id: 2, type: 'FOUND', title: 'Sony Headphones', location: 'Student Center', date: 'Oct 27', image: 'https://picsum.photos/id/177/400/500?grayscale' },
-    { id: 3, type: 'LOST', title: 'Blue Kanken Backpack', location: 'CS Building', date: 'Oct 26', image: 'https://picsum.photos/id/338/400/500?grayscale' },
-    { id: 4, type: 'FOUND', title: 'Galaxy Watch 5', location: 'Gym', date: 'Oct 25', image: 'https://picsum.photos/id/685/400/500?grayscale' },
-    { id: 5, type: 'LOST', title: 'Class Ring', location: 'Science Bldg', date: 'Oct 24', image: 'https://picsum.photos/id/550/400/500?grayscale' },
-    { id: 6, type: 'FOUND', title: 'AirPods Pro', location: 'Dorm', date: 'Oct 23', image: 'https://picsum.photos/id/665/400/500?grayscale' }
-  ];
-
-  const openModal = (isReg) => {
-    setShowModal(true);
-    setIsRegister(isReg);
-    setError('');
-  };
+  const filteredItems = liveItems.filter((item) =>
+    filterType === 'ALL' ? true : item.type === filterType
+  );
 
   return (
-    <div style={{ backgroundColor: '#0d060b', color: '#ffffff', fontFamily: 'Cabinet Grotesk, -apple-system, sans-serif' }}>
-      {/* Navigation */}
-      <nav style={{ position: 'fixed', top: '20px', left: 0, right: 0, zIndex: 100, padding: '0 28px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ fontSize: '18px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '-0.035em' }}>Gamit</div>
-        <button onClick={() => openModal(false)} aria-label="Open login modal" style={{ background: '#ff488b', color: '#0d060b', border: 'none', padding: '10px 20px', fontSize: '13px', fontWeight: 800, textTransform: 'uppercase', cursor: 'pointer', fontFamily: 'inherit' }}>Login</button>
-      </nav>
+    <div className="min-h-screen bg-[#F4F5F7] text-[#0F172A]">
+      {/* Sticky Social Nav */}
+      <header className="sticky top-0 z-40 h-16 bg-white/95 backdrop-blur border-b border-[#E5E7EB]">
+        <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
+          <a href="#top" className="flex items-center gap-2.5 group">
+            <span className="w-9 h-9 rounded-xl bg-[#FF4D2D] flex items-center justify-center text-white font-extrabold text-sm tracking-tight">
+              G
+            </span>
+            <div className="flex flex-col leading-none">
+              <span className="text-base font-extrabold tracking-tight text-[#0F172A]">
+                Gamit
+              </span>
+              <span className="text-[11px] font-medium text-[#64748B]">
+                campus feed
+              </span>
+            </div>
+          </a>
 
-      {/* HERO */}
-      <section style={{ position: 'relative', backgroundColor: '#470c35', minHeight: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'flex-start', paddingTop: '120px', paddingLeft: '20px', paddingRight: '20px', overflow: 'hidden' }}>
-        <div style={{ fontSize: 'clamp(80px, 12vw, 160px)', fontWeight: 800, lineHeight: 0.84, textTransform: 'lowercase', maxWidth: '62%', marginBottom: '60px', letterSpacing: '-0.035em' }}>find your stuff</div>
-        <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#ffffff', color: '#0d060b', padding: '32px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', height: '120px' }}>
-          <p style={{ fontSize: '16px', fontWeight: 400, maxWidth: '40ch', margin: 0, lineHeight: 1.5 }}>AI-powered visual matching brings lost campus belongings home in hours.</p>
-          <button onClick={() => openModal(true)} style={{ background: '#470c35', color: '#ffffff', border: 'none', padding: '16px 32px', fontSize: '16px', fontWeight: 800, textTransform: 'uppercase', cursor: 'pointer', fontFamily: 'inherit' }}>Start</button>
+          <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-[#475569]">
+            <a href="#feed-preview" className="hover:text-[#0F172A] transition-colors">
+              Live Feed
+            </a>
+            <a href="#how-it-works" className="hover:text-[#0F172A] transition-colors">
+              How it Works
+            </a>
+          </nav>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => openAuthModal(false)}
+              className="px-4 py-2 text-sm font-semibold text-[#0F172A] hover:bg-[#F3F4F6] rounded-full transition-colors cursor-pointer"
+            >
+              Sign In
+            </button>
+            <a
+              href="#/admin"
+              className="px-4 py-2 text-sm font-semibold text-[#64748B] hover:text-[#0F172A] transition-colors"
+            >
+              Staff
+            </a>
+            <button
+              type="button"
+              onClick={() => openAuthModal(true)}
+              className="px-4 py-2 text-sm font-bold bg-[#FF4D2D] hover:bg-[#E03E20] text-white rounded-full transition-colors cursor-pointer"
+            >
+              Join Feed
+            </button>
+          </div>
         </div>
-      </section>
+      </header>
 
-      {/* Gallery */}
-      <section style={{ backgroundColor: '#0d060b', padding: '60px 20px', minHeight: '90vh' }}>
-        <div style={{ maxWidth: '1200px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '20px' }}>
-          {sampleItems.map(item => (
-            <div key={item.id} style={{ backgroundColor: '#1b0e17', borderRadius: '4px', overflow: 'hidden', cursor: 'pointer', transition: 'all 0.2s' }} onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; }} onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}>
-              <div style={{ position: 'relative', paddingBottom: '125%', overflow: 'hidden', backgroundColor: '#470c35' }}>
-                <img src={item.image} alt={item.title} style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'cover' }} loading="lazy" />
-                <div style={{ position: 'absolute', top: '8px', left: '8px', backgroundColor: item.type === 'LOST' ? '#ff488b' : '#1b0e17', color: item.type === 'LOST' ? '#0d060b' : '#ff488b', padding: '4px 10px', fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', border: item.type === 'FOUND' ? '1px solid #ff488b' : 'none' }}>{item.type}</div>
+      <main id="top">
+        {/* Hero Split */}
+        <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 pb-14 lg:pt-14 lg:pb-20">
+          <div className="grid lg:grid-cols-12 gap-10 items-start">
+            <div className="lg:col-span-5 lg:sticky lg:top-24">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#E5E7EB] text-xs font-semibold text-[#0F172A] mb-5">
+                <Flame className="w-3.5 h-3.5 text-[#FF4D2D]" aria-hidden="true" />
+                <span>Ay, Gamit Ko &apos;To! · Live Campus Feed</span>
               </div>
-              <div style={{ padding: '16px' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: 500, margin: 0, color: '#ffffff', marginBottom: '8px' }}>{item.title}</h3>
-                <div style={{ fontSize: '13px', color: '#9a8f97', marginBottom: '12px' }}><div>{item.location}</div><div>{item.date}</div></div>
-                <button style={{ width: '100%', background: '#ff488b', color: '#0d060b', border: 'none', padding: '10px', fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', cursor: 'pointer', fontFamily: 'inherit' }}>View</button>
+
+              <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-[#0F172A] leading-[1.08] mb-4">
+                Your campus lost &amp; found, as a live social feed.
+              </h1>
+
+              <p className="text-base text-[#475569] leading-relaxed mb-7">
+                Post a photo in seconds, boost urgent sightings to your campus feed, and let AI visual matching connect lost items back to their owners.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3 mb-7">
+                <button
+                  type="button"
+                  onClick={() => openAuthModal(true)}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#FF4D2D] hover:bg-[#E03E20] text-white text-sm font-bold transition-colors cursor-pointer"
+                >
+                  Post to the Feed
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <a
+                  href="#feed-preview"
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-white hover:bg-[#F8FAFC] text-[#0F172A] border border-[#E5E7EB] text-sm font-semibold transition-colors"
+                >
+                  Scroll Live Feed
+                </a>
+              </div>
+
+              <div className="flex items-center gap-3 text-xs text-[#64748B]">
+                <span className="inline-flex items-center gap-1.5 font-medium text-[#475569]">
+                  <Users className="w-4 h-4 text-[#FF4D2D]" aria-hidden="true" />
+                  Campus-verified accounts
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>AI photo matching</span>
               </div>
             </div>
-          ))}
-        </div>
-      </section>
 
-      {/* How it works */}
-      <section style={{ backgroundColor: '#1b0e17', padding: '100px 20px', minHeight: '90vh' }}>
-        <div style={{ maxWidth: '1200px', margin: '0 auto', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '80px', alignItems: 'center' }}>
-          <div>
-            <h2 style={{ fontSize: 'clamp(40px, 4.4vw, 68px)', fontWeight: 800, lineHeight: 1.1, margin: 0, marginBottom: '32px', textTransform: 'lowercase', letterSpacing: '-0.035em' }}>how it works</h2>
-            <p style={{ fontSize: '16px', color: '#9a8f97', lineHeight: 1.6, maxWidth: '30ch' }}>Post your item. AI matches it with similar items. Get notified when we find a match.</p>
-          </div>
-          <div style={{ backgroundColor: '#ffffff', color: '#0d060b', padding: '40px', borderRadius: '4px' }}>
-            <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '24px', textTransform: 'uppercase' }}>Process</div>
-            <div style={{ fontSize: '13px', lineHeight: 1.8, fontFamily: 'monospace' }}>
-              <div style={{ marginBottom: '16px' }}><div style={{ fontWeight: 600 }}>Post</div><div style={{ color: '#6b7280' }}>Upload photo</div></div>
-              <div style={{ marginBottom: '16px' }}><div style={{ fontWeight: 600 }}>AI Matches</div><div style={{ color: '#6b7280' }}>5-30 minutes</div></div>
-              <div><div style={{ fontWeight: 600 }}>Connected</div><div style={{ color: '#6b7280' }}>You get results</div></div>
+            {/* Right Column: Live Social Feed Preview */}
+            <div className="lg:col-span-7 space-y-4">
+              {liveItems.slice(0, 2).map((item) => (
+                <FeedPostCard
+                  key={item.id}
+                  item={item}
+                  onSelect={() => openAuthModal(false)}
+                />
+              ))}
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* CTA Band */}
-      <a href="#signup" onClick={(e) => { e.preventDefault(); openModal(true); }} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', backgroundColor: '#ff488b', color: '#0d060b', textDecoration: 'none', cursor: 'pointer', transition: 'all 0.3s' }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#0d060b'; e.currentTarget.style.color = '#ff488b'; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#ff488b'; e.currentTarget.style.color = '#0d060b'; }}>
-        <div style={{ fontSize: 'clamp(80px, 20vw, 240px)', fontWeight: 800, lineHeight: 0.9, textTransform: 'lowercase', textAlign: 'center', letterSpacing: '-0.035em' }}>reclaim</div>
-      </a>
+        {/* How It Works Strip */}
+        <section id="how-it-works" className="bg-white border-y border-[#E5E7EB] py-12">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 grid md:grid-cols-3 gap-6">
+            <div className="p-5 rounded-2xl bg-[#F8FAFC] border border-[#E5E7EB]">
+              <div className="w-9 h-9 rounded-full bg-[#FFF1EE] text-[#FF4D2D] flex items-center justify-center mb-3">
+                <Camera className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <h2 className="text-sm font-bold text-[#0F172A] mb-1">1. Snap &amp; Post</h2>
+              <p className="text-sm text-[#475569] leading-relaxed">
+                Drop a photo, tag the campus spot, and publish straight to the live feed.
+              </p>
+            </div>
+            <div className="p-5 rounded-2xl bg-[#F8FAFC] border border-[#E5E7EB]">
+              <div className="w-9 h-9 rounded-full bg-[#FFF1EE] text-[#FF4D2D] flex items-center justify-center mb-3">
+                <Sparkles className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <h2 className="text-sm font-bold text-[#0F172A] mb-1">2. Boost &amp; AI Match</h2>
+              <p className="text-sm text-[#475569] leading-relaxed">
+                Students boost sightings while CLIP AI automatically scores visual matches.
+              </p>
+            </div>
+            <div className="p-5 rounded-2xl bg-[#F8FAFC] border border-[#E5E7EB]">
+              <div className="w-9 h-9 rounded-full bg-[#FFF1EE] text-[#FF4D2D] flex items-center justify-center mb-3">
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <h2 className="text-sm font-bold text-[#0F172A] mb-1">3. Verify &amp; Return</h2>
+              <p className="text-sm text-[#475569] leading-relaxed">
+                Upload proof of ownership and pick up safely at the campus verification desk.
+              </p>
+            </div>
+          </div>
+        </section>
 
-      {/* Footer */}
-      <footer style={{ backgroundColor: '#1b0e17', color: '#9a8f97', padding: '80px 20px', minHeight: '90vh', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '40px', fontSize: '13px', lineHeight: 1.6 }}>
-          <div>Campus lost and found on AI</div>
-          <div style={{ textAlign: 'center' }}>3.2k items recovered</div>
-          <div style={{ textAlign: 'right' }}>8.4k members</div>
+        {/* Interactive Feed Stream Preview */}
+        <section id="feed-preview" className="max-w-3xl mx-auto px-4 sm:px-6 py-14">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+            <div>
+              <h2 className="text-2xl font-extrabold tracking-tight text-[#0F172A]">
+                Recent Campus Feed
+              </h2>
+              <p className="text-sm text-[#64748B]">
+                Sign in to boost posts, run AI matches, or submit a claim.
+              </p>
+            </div>
+
+            <div className="inline-flex bg-white border border-[#E5E7EB] rounded-full p-1 self-start">
+              {['ALL', 'LOST', 'FOUND'].map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setFilterType(type)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                    filterType === type
+                      ? 'bg-[#0F172A] text-white'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {type === 'ALL' ? 'All' : type === 'LOST' ? 'Lost' : 'Found'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {filteredItems.map((item) => (
+              <FeedPostCard
+                key={item.id}
+                item={item}
+                onSelect={() => openAuthModal(false)}
+              />
+            ))}
+          </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-[#E5E7EB] bg-white py-6">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#64748B]">
+          <span>Gamit — Campus Lost &amp; Found Social Feed</span>
+          <button
+            type="button"
+            onClick={() => openAuthModal(false)}
+            className="font-semibold text-[#0F172A] hover:text-[#FF4D2D] transition-colors cursor-pointer"
+          >
+            Sign in to claim or post &rarr;
+          </button>
         </div>
-        <div style={{ textAlign: 'center', fontSize: '12px', paddingTop: '40px', borderTop: '1px solid #470c35' }}><p>&copy; 2026 Ay, Gamit Ko To…</p></div>
       </footer>
 
       {/* Auth Modal */}
-      {showModal && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 1000, backgroundColor: 'rgba(0, 0, 0, 0.9)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
-          <div style={{ backgroundColor: '#1b0e17', borderRadius: '4px', maxWidth: '400px', width: '100%', padding: '32px', boxShadow: '0 20px 60px rgba(255, 72, 139, 0.2)', position: 'relative' }}>
-            <button onClick={() => setShowModal(false)} style={{ position: 'absolute', top: '16px', right: '16px', background: 'none', border: 'none', fontSize: '24px', cursor: 'pointer', color: '#9a8f97' }} aria-label="Close modal">X</button>
-            <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#ffffff', margin: 0, marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '-0.035em' }}>{isRegister ? 'Join' : 'Login'}</h2>
-            <p style={{ fontSize: '14px', color: '#9a8f97', marginBottom: '24px' }}>{isRegister ? 'Connect with your campus' : 'Welcome back'}</p>
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {isRegister && (
+      {authModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F172A]/45 backdrop-blur-xs"
+          onClick={() => setAuthModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="auth-modal-title"
+        >
+          <div
+            className="w-full max-w-md bg-white border border-[#E5E7EB] rounded-2xl p-6 sm:p-7 shadow-xl relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(false)}
+              aria-label="Close authentication modal"
+              className="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+
+            <div className="flex items-center gap-2.5 mb-4">
+              <span className="w-8 h-8 rounded-xl bg-[#FF4D2D] flex items-center justify-center text-white font-extrabold text-sm">
+                G
+              </span>
+              <span className="text-sm font-bold text-[#0F172A]">Gamit Feed</span>
+            </div>
+
+            <h2 id="auth-modal-title" className="text-xl font-extrabold text-[#0F172A] mb-1">
+              {isSignUp ? 'Create your campus account' : 'Sign in to Gamit'}
+            </h2>
+            <p className="text-sm text-[#64748B] mb-5">
+              {isSignUp
+                ? 'Join the feed to post items and claim matches.'
+                : 'Welcome back. Pick up right where the feed left off.'}
+            </p>
+
+            <div className="grid grid-cols-2 p-1 rounded-full bg-[#F1F3F5] mb-5">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSignUp(false);
+                  setError('');
+                }}
+                className={`py-1.5 text-xs font-bold rounded-full transition-colors cursor-pointer ${
+                  !isSignUp ? 'bg-white text-[#0F172A] shadow-xs' : 'text-[#64748B]'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSignUp(true);
+                  setError('');
+                }}
+                className={`py-1.5 text-xs font-bold rounded-full transition-colors cursor-pointer ${
+                  isSignUp ? 'bg-white text-[#0F172A] shadow-xs' : 'text-[#64748B]'
+                }`}
+              >
+                Sign Up
+              </button>
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="mb-4 p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs font-medium text-[#DC2626]"
+              >
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handleAuthSubmit} className="space-y-4">
+              {isSignUp && (
                 <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#9a8f97', marginBottom: '8px', textTransform: 'uppercase' }}>Name</label>
-                  <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="John Doe" required={isRegister} autoComplete="name" style={{ width: '100%', padding: '10px 12px', border: '1px solid #470c35', borderRadius: '4px', fontSize: '14px', fontFamily: 'inherit', backgroundColor: '#0d060b', color: '#ffffff' }} />
+                  <label htmlFor="auth-fullname" className="block text-xs font-semibold text-[#0F172A] mb-1.5">
+                    Full Name
+                  </label>
+                  <input
+                    id="auth-fullname"
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Alex Rivera"
+                    required
+                    className="w-full bg-[#F8FAFC] border border-[#E5E7EB] focus:border-[#FF4D2D] focus:bg-white rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-[#94A3B8] outline-none transition-colors"
+                  />
                 </div>
               )}
+
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#9a8f97', marginBottom: '8px', textTransform: 'uppercase' }}>Email</label>
-                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="student@campus.edu" required autoComplete="email" style={{ width: '100%', padding: '10px 12px', border: '1px solid #470c35', borderRadius: '4px', fontSize: '14px', fontFamily: 'inherit', backgroundColor: '#0d060b', color: '#ffffff' }} />
+                <label htmlFor="auth-email" className="block text-xs font-semibold text-[#0F172A] mb-1.5">
+                  Campus Email
+                </label>
+                <input
+                  id="auth-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="student@campus.edu"
+                  required
+                  className="w-full bg-[#F8FAFC] border border-[#E5E7EB] focus:border-[#FF4D2D] focus:bg-white rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-[#94A3B8] outline-none transition-colors"
+                />
               </div>
+
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#9a8f97', marginBottom: '8px', textTransform: 'uppercase' }}>Password</label>
-                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="--------" required autoComplete="current-password" spellCheck={false} style={{ width: '100%', padding: '10px 12px', border: '1px solid #470c35', borderRadius: '4px', fontSize: '14px', fontFamily: 'inherit', backgroundColor: '#0d060b', color: '#ffffff' }} />
+                <label htmlFor="auth-password" className="block text-xs font-semibold text-[#0F172A] mb-1.5">
+                  Password
+                </label>
+                <input
+                  id="auth-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  required
+                  className="w-full bg-[#F8FAFC] border border-[#E5E7EB] focus:border-[#FF4D2D] focus:bg-white rounded-xl px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-[#94A3B8] outline-none transition-colors"
+                />
               </div>
-              {error && <div style={{ padding: '12px', backgroundColor: 'rgba(255, 72, 139, 0.1)', border: '1px solid #ff488b', borderRadius: '4px', color: '#ff488b', fontSize: '13px' }}>{error}</div>}
-              <button type="submit" disabled={loading} style={{ background: '#ff488b', color: '#0d060b', border: 'none', padding: '12px 16px', fontSize: '13px', fontWeight: 800, textTransform: 'uppercase', borderRadius: '4px', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.7 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', fontFamily: 'inherit' }}>
-                {loading ? (<><Loader className="w-4 h-4 animate-spin" aria-label="Loading" />{isRegister ? 'Creating...' : 'Logging in...'}</>) : (isRegister ? 'Create Account' : 'Login')}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full bg-[#FF4D2D] hover:bg-[#E03E20] disabled:opacity-60 text-white rounded-full py-2.5 text-sm font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {loading && <Loader className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                <span>{isSignUp ? 'Join & Open Feed' : 'Sign In'}</span>
               </button>
             </form>
-            <div style={{ marginTop: '24px', textAlign: 'center' }}>
-              <p style={{ fontSize: '13px', color: '#9a8f97' }}>{isRegister ? 'Already member?' : 'New here?'}{' '}<button onClick={() => { setIsRegister(!isRegister); setError(''); }} aria-label={isRegister ? 'Switch to login' : 'Switch to register'} style={{ background: 'none', border: 'none', color: '#ff488b', fontWeight: 700, cursor: 'pointer', fontSize: '13px', textTransform: 'uppercase', fontFamily: 'inherit' }}>{isRegister ? 'Login' : 'Register'}</button></p>
-            </div>
-            <div style={{ marginTop: '24px', padding: '12px', backgroundColor: 'rgba(71, 12, 53, 0.3)', border: '1px solid #470c35', borderRadius: '4px' }}>
-              <p style={{ fontSize: '11px', color: '#9a8f97', margin: 0 }}><strong style={{ color: '#ff488b' }}>Demo:</strong> testuser@example.com / testpassword123</p>
-            </div>
           </div>
         </div>
       )}

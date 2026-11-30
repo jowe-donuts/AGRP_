@@ -6,6 +6,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
+from loguru import logger
+
 from app.api.items import _get_image_public_url
 from app.core.dependencies import get_current_user, require_role
 from app.db.models import Claim, Item, ItemStatus, Role, User
@@ -111,11 +113,11 @@ def create_claim(
             detail="You have already claimed this item",
         )
 
-    # A pending claim by anyone else blocks a competing claim
+    # A pending claim blocks a competing claim unless we are the pending claimant
     pending = session.exec(
         select(Claim).where(Claim.item_id == item_id, Claim.status == ItemStatus.CLAIMED)
     ).first()
-    if pending:
+    if pending and pending.claimant_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A claim is already pending for this item.",
@@ -241,14 +243,24 @@ def approve_claim(
     session: Session = Depends(get_session),
 ):
     """
-    Approve a claim after verification. Moves the claim (and item) to VERIFIED status.
-
+    Approve a claim after verification. Moves the claim (and item) to VERIFIED status,
+    and rejects all other competing claims.
+ 
     Only accessible to staff or admin.
     """
     claim = session.get(Claim, claim_id)
     if not claim:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Claim not found")
-
+ 
+    # Reject all other competing claims for this item
+    for other_claim in session.exec(
+        select(Claim).where(Claim.item_id == claim.item_id, Claim.id != claim_id)
+    ).all():
+        if other_claim.status == ItemStatus.CLAIMED:
+            other_claim.status = ItemStatus.REJECTED
+            session.add(other_claim)
+            logger.info("Rejected competing claim %s for item %s", other_claim.id, claim.item_id)
+ 
     return _claim_response(
         _update_claim_and_item(claim, ItemStatus.VERIFIED, ItemStatus.VERIFIED, session),
         session,

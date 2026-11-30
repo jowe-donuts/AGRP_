@@ -32,7 +32,7 @@ export default function AdminLogin() {
   };
 
   if (token && (user?.role === 'admin' || user?.role === 'staff')) {
-    return <AdminPage />;
+    return <AdminPage onLogout={() => window.location.reload()} />;
   }
 
   return (

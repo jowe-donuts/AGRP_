@@ -256,7 +256,7 @@ def approve_claim(
     for other_claim in session.exec(
         select(Claim).where(Claim.item_id == claim.item_id, Claim.id != claim_id)
     ).all():
-        if other_claim.status in (ItemStatus.CLAIMED, ItemStatus.PENDING):
+        if other_claim.status == ItemStatus.CLAIMED:
             other_claim.status = ItemStatus.REJECTED
             session.add(other_claim)
             logger.info("Rejected competing claim %s for item %s", other_claim.id, claim.item_id)

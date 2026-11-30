@@ -1,3 +1,14 @@
+@import "tailwindcss";
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+/* Tailwind v4 theme tokens */
+@theme {
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-accent: #FF4D2D;
+  --color-accent-hover: #E03E20;
+}
+
 :root {
   --bg-canvas: #F4F5F7;
   --bg-surface: #FFFFFF;

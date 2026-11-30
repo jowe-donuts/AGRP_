@@ -13,9 +13,17 @@ export default defineConfig({
     },
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom'],
-          ui: ['lucide-react'],
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('react-dom') || id.includes('react')) {
+              return 'vendor'
+            }
+            if (id.includes('lucide-react')) {
+              return 'ui'
+            }
+            return 'vendor'
+          }
+          return undefined
         },
       },
     },

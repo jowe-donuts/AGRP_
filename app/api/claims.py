@@ -6,6 +6,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
+from loguru import logger
+
 from app.api.items import _get_image_public_url
 from app.core.dependencies import get_current_user, require_role
 from app.db.models import Claim, Item, ItemStatus, Role, User

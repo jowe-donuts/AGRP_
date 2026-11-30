@@ -49,7 +49,6 @@ export function useAuth() {
   const register = useCallback(async (email, password, fullName) => {
     try {
       setError(null);
-      setLoading(true);
 
       const response = await api.auth.register(email, password, fullName);
 
@@ -71,8 +70,6 @@ export function useAuth() {
       setError(errorMsg);
       console.error('Registration error:', err);
       return { success: false, error: errorMsg };
-    } finally {
-      setLoading(false);
     }
   }, []);
 
@@ -80,7 +77,6 @@ export function useAuth() {
   const login = useCallback(async (email, password) => {
     try {
       setError(null);
-      setLoading(true);
 
       const response = await api.auth.login(email, password);
 
@@ -102,8 +98,6 @@ export function useAuth() {
       setError(errorMsg);
       console.error('Login error:', err);
       return { success: false, error: errorMsg };
-    } finally {
-      setLoading(false);
     }
   }, []);
 

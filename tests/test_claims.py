@@ -66,6 +66,28 @@ def test_competing_pending_claim_blocked(client, auth):
     assert "pending" in r.json()["detail"]
 
 
+def test_rival_claim_rejected_on_approval(client, auth):
+    """When a staff user approves a claim, any rival CLAIMED claim on the same
+    item must be rejected. This guards against the dead-enum bug (PENDING check)."""
+    item_id = _make_item(client, auth, "lost")
+    # Both students claim the item (second is blocked at submission with 409)
+    _claim(client, auth, "student@example.com", item_id)
+    rival = _claim(client, auth, "student2@example.com", item_id)
+    assert rival.status_code == 409
+
+    # Admin approves the first claim
+    claims = client.get("/api/claims/", headers=auth("admin@example.com")).json()
+    claim_ids = [c["id"] for c in claims if c["item_id"] == item_id]
+    assert len(claim_ids) == 1, f"expected 1 claim, got {len(claim_ids)}"
+
+    r = client.patch(f"/api/claims/{claim_ids[0]}/approve", headers=auth("admin@example.com"))
+    assert r.status_code == 200
+
+    # Item should now be VERIFIED
+    item = client.get(f"/api/items/{item_id}").json()
+    assert item["status"] == "verified", f"expected verified, got {item['status']}"
+
+
 def test_admin_list_requires_staff_or_admin(client, auth):
     assert client.get("/api/claims/", headers=auth("student@example.com")).status_code == 403
     assert client.get("/api/claims/", headers=auth("staff@example.com")).status_code == 200

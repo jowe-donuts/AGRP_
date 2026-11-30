@@ -37,6 +37,7 @@ class UserCreate(BaseModel):
     email: EmailStr
     password: str
     full_name: Optional[str] = None
+<<<<<<< HEAD
     role: Role = Role.STUDENT
     student_id: Optional[str] = None
     employee_number: Optional[str] = None
@@ -53,6 +54,11 @@ class ResendCodeRequest(BaseModel):
     """Request body for resending a 6-digit email code."""
 
     email: EmailStr
+=======
+
+    # No `role` field: all new accounts start as student.
+    # Privilege escalation to staff/admin must happen server-side only.
+>>>>>>> b440306170f733edc1c886a348e16a6ddc730a7c
 
 
 class UserUpdate(BaseModel):
@@ -242,6 +248,7 @@ def register(user_in: UserCreate, session: Session = Depends(get_session)):
 
     code = _generate_verification_code()
     user = User(
+<<<<<<< HEAD
         email=normalized_email,
         hashed_password=hash_password(user_in.password),
         full_name=user_in.full_name.strip() if user_in.full_name else None,
@@ -251,6 +258,12 @@ def register(user_in: UserCreate, session: Session = Depends(get_session)):
         is_email_verified=False,
         verification_code=code,
         verification_expires_at=datetime.now(timezone.utc) + timedelta(minutes=15),
+=======
+        email=user_in.email,
+        hashed_password=hashed,
+        full_name=user_in.full_name,
+        role=Role.STUDENT,
+>>>>>>> b440306170f733edc1c886a348e16a6ddc730a7c
     )
     session.add(user)
     session.commit()
@@ -385,8 +398,8 @@ def read_user(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """Get a user's public profile fields by user ID."""
-    if current_user.role not in [Role.STAFF, Role.ADMIN]:
+    """Get a user's public profile fields by user ID. Staff/admin can view any user; direct owner can view their own."""
+    if current_user.role not in [Role.STAFF, Role.ADMIN] and current_user.id != user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
 
     user = session.get(User, user_id)

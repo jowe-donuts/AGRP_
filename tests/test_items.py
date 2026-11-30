@@ -50,3 +50,25 @@ def test_delete_item(client, auth):
     created = client.post("/api/items/lost", headers=h, data={"title": "To Delete", "description": "x", "category": "other", "location": "Yard"}).json()
     assert client.delete(f"/api/items/{created['id']}", headers=h).status_code in (200, 204)
     assert client.get(f"/api/items/{created['id']}").status_code == 404
+
+
+def test_toggle_item_boost(client, auth):
+    h = auth("student@example.com")
+    created = client.post(
+        "/api/items/lost",
+        headers=h,
+        data={"title": "Boostable Bottle", "description": "steel", "category": "other", "location": "Gym"},
+    ).json()
+
+    on = client.post(f"/api/items/{created['id']}/boost", headers=h)
+    assert on.status_code == 200
+    assert on.json() == {"item_id": created["id"], "boost_count": 1, "boosted": True}
+
+    listed = client.get("/api/items/", headers=h).json()
+    row = next(i for i in listed if i["id"] == created["id"])
+    assert row["boost_count"] == 1
+    assert row["boosted_by_me"] is True
+
+    off = client.post(f"/api/items/{created['id']}/boost", headers=h)
+    assert off.status_code == 200
+    assert off.json() == {"item_id": created["id"], "boost_count": 0, "boosted": False}

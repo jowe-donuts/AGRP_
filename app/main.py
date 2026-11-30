@@ -48,3 +48,8 @@ SQLModel.metadata.create_all(engine)
 @app.get("/", tags=["health"])
 async def root():
     return {"message": "Ay, Gamit Ko 'To! API is up and running"}
+
+
+@app.get("/health", tags=["health"])
+async def health():
+    return {"status": "ok"}

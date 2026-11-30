@@ -7,16 +7,17 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
 // Helper function to handle API responses
 const handleResponse = async (response) => {
-  const data = await response.json();
-  
-  if (!response.ok) {
-    throw {
-      status: response.status,
-      message: data.detail || data.message || 'An error occurred',
-      data
-    };
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    // non-JSON body (204, empty, HTML error page)
   }
-  
+
+  if (!response.ok) {
+    throw new Error(data?.detail || data?.message || `Request failed (${response.status})`);
+  }
+
   return data;
 };
 

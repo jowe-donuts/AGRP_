@@ -135,16 +135,29 @@ export const api = {
     /**
      * List all items with optional filters
      */
-    list: async (filters = {}) => {
+    list: async (filters = {}, token = null) => {
       const params = new URLSearchParams();
       if (filters.status) params.append('status', filters.status);
       if (filters.category) params.append('category', filters.category);
       if (filters.page) params.append('page', filters.page);
       if (filters.size) params.append('size', filters.size || 50);
 
+      const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
       const response = await fetch(
-        `${API_URL}/api/items/?${params.toString()}`
+        `${API_URL}/api/items/?${params.toString()}`,
+        { headers }
       );
+      return handleResponse(response);
+    },
+
+    /**
+     * Toggle boost (like) on an item
+     */
+    toggleBoost: async (token, itemId) => {
+      const response = await fetch(`${API_URL}/api/items/${itemId}/boost`, {
+        method: 'POST',
+        headers: getAuthHeader(token)
+      });
       return handleResponse(response);
     },
 
@@ -165,6 +178,22 @@ export const api = {
     },
 
     /**
+     * AI search: rank items by CLIP similarity to an image and/or text
+     */
+    aiSearch: async (token, { query = null, file = null, limit = 5 }) => {
+      const form = new FormData();
+      if (query) form.append('query', query);
+      if (file) form.append('image', file);
+      const response = await fetch(`${API_URL}/api/items/ai-search?limit=${limit}`, {
+        method: 'POST',
+        // No Content-Type header - browser sets the multipart boundary
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+        body: form
+      });
+      return handleResponse(response);
+    },
+
+    /**
      * Get item details by ID
      */
     getById: async (itemId) => {
@@ -174,6 +203,8 @@ export const api = {
 
     /**
      * Get AI match result for an item
+     * Note: This endpoint returns suggestion-only match scores (CLIP similarity).
+     * It does not validate claims or require user authentication.
      */
     getMatchResult: async (itemId) => {
       const response = await fetch(`${API_URL}/api/items/${itemId}/match-result`);

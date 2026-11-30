@@ -66,6 +66,8 @@ CELERY_BROKER_URL=memory://
 CELERY_RESULT_BACKEND=cache+memory://
 ```
 
+**Note:** `CELERY_BROKER_URL=memory://` runs Celery in-process only. For multi-worker deployments or production, use an external broker like Redis (`redis://localhost:6379/0`) or RabbitMQ.
+
 Replace the example secrets. Do not use example or default secrets in a
 deployed environment, and do not commit real credentials.
 

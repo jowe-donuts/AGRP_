@@ -98,6 +98,34 @@ def vectorize_image(image_url: str) -> List[float]:
         return _get_zero_vector()
 
 
+def vectorize_image_bytes(image_bytes: bytes) -> List[float]:
+    """
+    Vectorize raw in-memory image bytes using the local CLIP model.
+
+    Same contract as ``vectorize_image`` but skips the URL download, so
+    search queries can embed an uploaded photo without writing it to disk.
+    """
+    if not image_bytes:
+        raise ValueError("image_bytes must be non-empty")
+
+    if not CLIP_AVAILABLE:
+        logger.warning("CLIP not available; returning zero-vector for uploaded image bytes")
+        return _get_zero_vector()
+
+    try:
+        image = Image.open(BytesIO(image_bytes))
+        image_tensor = PREPROCESS(image).unsqueeze(0).to(DEVICE)
+
+        with torch.no_grad():
+            embeddings = MODEL.encode_image(image_tensor)
+
+        embeddings /= embeddings.norm(dim=-1, keepdim=True)
+        return embeddings.cpu().tolist()[0]
+    except Exception as exc:
+        logger.error("CLIP encode_image failed for uploaded bytes: %s. Returning zero-vector.", exc)
+        return _get_zero_vector()
+
+
 def vectorize_text(title: str, description: str) -> List[float]:
     """
     Vectorize combined text (title + description) using the local CLIP model.
@@ -147,7 +175,13 @@ def cosine_similarity(a: List[float], b: List[float]) -> float:
 
 
 def match_score(a: List[float], b: List[float]) -> float:
-    """Convert cosine similarity ([-1,1]) to a 0‑100 percentage."""
+    """Convert cosine similarity ([-1,1]) to a 0‑100 percentage. Skips zero-norm vectors."""
+    if not a or not b:
+        return 0.0
+    norm_a = sum(x * x for x in a)
+    norm_b = sum(y * y for y in b)
+    if norm_a == 0 or norm_b == 0:
+        return 0.0
     similarity = cosine_similarity(a, b)
     normalized = max(min(similarity, 1.0), -1.0)
     return (normalized + 1) * 50

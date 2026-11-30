@@ -3,21 +3,21 @@
 import os
 import uuid
 from logging import getLogger
-from typing import Annotated, Optional
+from typing import Annotated, List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from loguru import logger
 from pydantic import Field
 from sqlmodel import Session, select
 
 from app.core.dependencies import get_current_user
-from app.db.models import Category, Item, ItemStatus, Match, Role, User
+from app.core.security import decode_access_token
+from app.db.models import Category, Item, ItemBoost, ItemStatus, Match, Role, User
 from app.db.session import get_session
+from app.services.ai_matcher import match_score, vectorize_image_bytes, vectorize_text
 from app.workers.tasks import generate_item_embedding, run_matching_sweep
 
 router = APIRouter(prefix="/api/items", tags=["items"])
-
-# shortcut: length caps only, no HTML sanitization — local tool, no deploy planned
 _TITLE_MAX = 100
 _DESC_MAX = 1000
 
@@ -39,6 +39,10 @@ def _get_image_public_url(file: UploadFile, request: Request) -> str:
 
     Raises:
         ValueError: If file size exceeds limit or MIME type is not allowed.
+
+    Note:
+        The file is kept indefinitely until an external cleaner runs.
+        For production, a background job should gc uploads older than X days.
     """
     from app.core.config import settings
 
@@ -128,10 +132,12 @@ def _create_item_with_status(
         session.add(item)
         session.commit()
         session.refresh(item)
-        
+
         logger.info("Created %s item %s (owner=%s)", status.value, item.id, current_user.id)
 
-        # Generate embedding synchronously for instant AI matching
+        # Generate embedding synchronously (single-process SQLite architecture).
+        # The Celery worker infrastructure exists but is not used; matching is
+        # kept synchronous to avoid Redis broker dependency for the current deployment.
         try:
             generate_item_embedding(item.id)
             logger.debug("Generated CLIP embedding for item %s", item.id)
@@ -139,7 +145,7 @@ def _create_item_with_status(
             logger.error("Failed to generate embedding for item %s: %s", item.id, e)
             # Item created but no embedding - user can still see it, just no matches yet
 
-        # Match this item against opposite-type items so it appears in results
+        # Run matching sweep synchronously (same reasoning as embedding above).
         try:
             run_matching_sweep(item.id)
             logger.debug("Ran matching sweep for item %s", item.id)
@@ -169,14 +175,14 @@ def create_lost_item(
     location: Annotated[str, Form()],
     color: Annotated[Optional[str], Form()] = None,
     brand: Annotated[Optional[str], Form()] = None,
-    file: Annotated[Optional[UploadFile], File()] = None,
+    image: Annotated[Optional[UploadFile], File()] = None,
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
     """Create a new lost item with an optional attached photo."""
     return _create_item_with_status(
         title, description, category, location, ItemStatus.LOST,
-        color, brand, file, current_user, session, request
+        color, brand, image, current_user, session, request
     )
 
 
@@ -193,15 +199,28 @@ def create_found_item(
     location: Annotated[str, Form()],
     color: Annotated[Optional[str], Form()] = None,
     brand: Annotated[Optional[str], Form()] = None,
-    file: Annotated[Optional[UploadFile], File()] = None,
+    image: Annotated[Optional[UploadFile], File()] = None,
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
     """Create a new found item with an optional attached photo."""
     return _create_item_with_status(
         title, description, category, location, ItemStatus.FOUND,
-        color, brand, file, current_user, session, request
+        color, brand, image, current_user, session, request
     )
+
+
+def _optional_user_id(request: Request) -> Optional[int]:
+    """Extract user ID from Bearer token if present, otherwise return None."""
+    auth_header = request.headers.get("authorization", "")
+    if not auth_header.lower().startswith("bearer "):
+        return None
+    token = auth_header.split(" ", 1)[1].strip()
+    try:
+        payload = decode_access_token(token)
+        return int(payload.sub) if payload.sub is not None else None
+    except Exception:
+        return None
 
 
 @router.get(
@@ -210,6 +229,7 @@ def create_found_item(
     summary="List items with optional filters",
 )
 def list_items(
+    request: Request,
     status: Optional[ItemStatus] = None,
     category: Optional[Category] = None,
     color: Optional[str] = None,
@@ -217,7 +237,7 @@ def list_items(
     sort_by: str = "date_reported",
     order: str = "desc",
     page: int = 1,
-    size: int = 50,
+    size: int = Query(default=50, ge=1, le=100),
     session: Session = Depends(get_session),
 ):
     """Retrieve items with optional filtering and pagination.
@@ -292,6 +312,32 @@ def list_items(
             candidates = session.exec(candidates_stmt).all()
             candidates_map = {c.id: c for c in candidates}
 
+        # Batch fetch boost counts + current user's boosts + author names
+        boost_rows = session.exec(
+            select(ItemBoost.item_id, func.count(ItemBoost.id))
+            .where(ItemBoost.item_id.in_(item_ids))
+            .group_by(ItemBoost.item_id)
+        ).all()
+        boost_counts = {row[0]: int(row[1]) for row in boost_rows}
+
+        current_user_id = _optional_user_id(request)
+        user_boosted_ids = set()
+        if current_user_id is not None:
+            user_boosted_ids = set(
+                session.exec(
+                    select(ItemBoost.item_id).where(
+                        ItemBoost.item_id.in_(item_ids),
+                        ItemBoost.user_id == current_user_id,
+                    )
+                ).all()
+            )
+
+        owner_ids = list({i.owner_id for i in items if i.owner_id is not None})
+        owners_map = {}
+        if owner_ids:
+            owners = session.exec(select(User).where(User.id.in_(owner_ids))).all()
+            owners_map = {u.id: (u.full_name or u.email.split("@")[0]) for u in owners}
+
         enriched_items = []
         for item in items:
             match_obj = matches_by_item_id.get(item.id)
@@ -309,8 +355,11 @@ def list_items(
                         'label': 'Best match',
                     }]
 
-            item_data = item.model_dump()
+            item_data = item.model_dump(exclude={"clip_embedding"})
             item_data['match_scores'] = match_list
+            item_data['boost_count'] = boost_counts.get(item.id, 0)
+            item_data['boosted_by_me'] = item.id in user_boosted_ids
+            item_data['author_name'] = owners_map.get(item.owner_id)
             enriched_items.append(item_data)
 
         return enriched_items
@@ -318,22 +367,115 @@ def list_items(
     return [item.model_dump() for item in items]
 
 
-@router.get("/{item_id}", response_model=Item, summary="Get an item by ID")
+@router.get(
+    "/search",
+    response_model=list[Item],
+    summary="Search items by text query",
+)
+def search_items(
+    q: str,
+    status: Optional[ItemStatus] = None,
+    category: Optional[Category] = None,
+    page: int = 1,
+    size: int = Query(default=50, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    """
+    Search items by title, description, brand, or color using text matching.
+
+    Query parameters:
+    - q: Search query (required) – searches title, description, brand, color
+    - status: Filter by "lost" or "found" (optional)
+    - category: Filter by category (optional)
+    - page: Page number (default: 1)
+    - size: Items per page (default: 50)
+    """
+    if not q or len(q.strip()) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Search query must be at least 2 characters",
+        )
+
+    search_pattern = f"%{q}%"
+
+    # Build query with text matching
+    stmt = select(Item).where(
+        (Item.title.ilike(search_pattern)) |
+        (Item.description.ilike(search_pattern)) |
+        (Item.brand.ilike(search_pattern)) |
+        (Item.color.ilike(search_pattern))
+    )
+
+    # Apply filters
+    if status is not None:
+        stmt = stmt.where(Item.status == status)
+    if category is not None:
+        stmt = stmt.where(Item.category == category)
+
+    # Apply pagination
+    stmt = stmt.order_by(Item.date_reported.desc()).offset((page - 1) * size).limit(size)
+
+    items = session.exec(stmt).all()
+    return [i.model_dump(exclude={"clip_embedding"}) for i in items]
+
+
+@router.get("/{item_id}", summary="Get an item by ID")
 def read_item(item_id: int, session: Session = Depends(get_session)):
     item = session.get(Item, item_id)
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
-    return item
+    return item.model_dump(exclude={"clip_embedding"})
+
+
+@router.post("/{item_id}/boost", summary="Toggle boost (like) on an item")
+def toggle_item_boost(
+    item_id: int,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Toggle a boost/like for the current user on an item and return the updated count."""
+    from sqlalchemy import func
+
+    item = session.get(Item, item_id)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+
+    existing = session.exec(
+        select(ItemBoost).where(
+            ItemBoost.item_id == item_id,
+            ItemBoost.user_id == current_user.id,
+        )
+    ).first()
+
+    if existing:
+        session.delete(existing)
+        boosted = False
+    else:
+        session.add(ItemBoost(item_id=item_id, user_id=current_user.id))
+        boosted = True
+
+    session.commit()
+
+    count = session.exec(
+        select(func.count(ItemBoost.id)).where(ItemBoost.item_id == item_id)
+    ).one()
+
+    return {"item_id": item_id, "boost_count": int(count), "boosted": boosted}
 
 
 @router.delete("/{item_id}", summary="Delete an item (owner or admin only)")
 def delete_item(
     item_id: int,
+    current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
     item = session.get(Item, item_id)
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+    if item.owner_id != current_user.id and current_user.role != Role.ADMIN:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your item")
+    for boost in session.exec(select(ItemBoost).where(ItemBoost.item_id == item_id)).all():
+        session.delete(boost)
     session.delete(item)
     session.commit()
     return {"detail": "Item deleted"}
@@ -377,52 +519,89 @@ def get_match_result(item_id: int, session: Session = Depends(get_session)):
     }
 
 
-@router.get(
-    "/search",
-    response_model=list[Item],
-    summary="Search items by text query",
+@router.post(
+    "/ai-search",
+    response_model=list[dict],
+    summary="Find similar items by CLIP image and/or text query",
 )
-def search_items(
-    q: str,
-    status: Optional[ItemStatus] = None,
-    category: Optional[Category] = None,
-    page: int = 1,
-    size: int = 50,
+def ai_search_items(
+    query: Annotated[Optional[str], Form()] = None,
+    image: Annotated[Optional[UploadFile], File()] = None,
+    limit: int = Query(default=5, ge=1, le=10),
+    current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
     """
-    Search items by title, description, brand, or color using text matching.
-    
-    Query parameters:
-    - q: Search query (required) – searches title, description, brand, color
-    - status: Filter by "lost" or "found" (optional)
-    - category: Filter by category (optional)
-    - page: Page number (default: 1)
-    - size: Items per page (default: 50)
+    Rank items by CLIP similarity to an uploaded image and/or a text query.
+
+    - ``query`` (optional form field): free-text description of the item.
+    - ``image`` (optional file): a photo of the item (JPEG/PNG/WEBP).
+    - ``limit``: how many top matches to return (1-10, default 5).
+
+    Provide at least one of ``query`` or ``image``. The query is embedded with
+    the same local CLIP model used for item matching, then compared (cosine)
+    against every item that already has a stored embedding. Results are the
+    closest items, each carrying an ``ai_score`` (0-100).
     """
-    if not q or len(q.strip()) < 2:
+    text = (query or "").strip()
+    if not text and image is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Search query must be at least 2 characters",
+            detail="Provide a text query and/or an image",
         )
-    
-    search_pattern = f"%{q}%"
-    
-    # Build query with text matching
-    stmt = select(Item).where(
-        (Item.title.ilike(search_pattern)) |
-        (Item.description.ilike(search_pattern)) |
-        (Item.brand.ilike(search_pattern)) |
-        (Item.color.ilike(search_pattern))
-    )
-    
-    # Apply filters
-    if status is not None:
-        stmt = stmt.where(Item.status == status)
-    if category is not None:
-        stmt = stmt.where(Item.category == category)
-    
-    # Apply pagination
-    stmt = stmt.order_by(Item.date_reported.desc()).offset((page - 1) * size).limit(size)
-    
-    return list(session.exec(stmt).all())
+
+    # Build the query embedding (prefer image, fall back to text).
+    q_embedding: Optional[List[float]] = None
+    if image is not None:
+        from io import BytesIO
+        from PIL import Image as PILImage
+        from app.core.config import settings
+
+        allowed_mimes = {"image/jpeg", "image/png", "image/webp"}
+        if image.content_type not in allowed_mimes:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Image type not allowed: {image.content_type}. "
+                      f"Allowed: {', '.join(allowed_mimes)}",
+            )
+        data = image.file.read()
+        max_bytes = settings.max_upload_size_mb * 1024 * 1024
+        if len(data) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Image exceeds maximum size of {settings.max_upload_size_mb}MB",
+            )
+        try:
+            PILImage.open(BytesIO(data)).verify()
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Could not read that image file — try a different photo",
+            )
+        q_embedding = vectorize_image_bytes(data)
+    if q_embedding is None:
+        q_embedding = vectorize_text(text, "")
+
+    # Zero-vector means CLIP is unavailable; ranking would be meaningless.
+    if not any(q_embedding):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI matching is unavailable right now (CLIP not loaded)",
+        )
+
+    candidates = session.exec(
+        select(Item).where(Item.clip_embedding.is_not(None))
+    ).all()
+
+    results: list[dict] = []
+    for item in candidates:
+        emb = item.clip_embedding
+        if not any(emb):
+            continue  # skip fallback zero-vector items (score would be a flat 50)
+        score = match_score(q_embedding, emb)
+        data = item.model_dump()
+        data["ai_score"] = round(score, 2)
+        results.append(data)
+
+    results.sort(key=lambda r: r["ai_score"], reverse=True)
+    return results[:limit]

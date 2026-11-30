@@ -1,33 +1,38 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
-* {
-  box-sizing: border-box;
+:root {
+  --bg-canvas: #F4F5F7;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F1F3F5;
+  --border-subtle: #E5E7EB;
+  --border-strong: #CBD5E1;
+  --ink-primary: #0F172A;
+  --ink-secondary: #475569;
+  --ink-muted: #64748B;
+  --accent-primary: #FF4D2D;
+  --accent-hover: #E03E20;
 }
 
-html, body {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  min-height: 100vh;
+::selection {
+  background-color: #FFE4DE;
+  color: #0F172A;
 }
 
-/* Default: Light theme (redesign) */
-html, body {
-  background-color: #ffffff;
-  color: #000000;
+*:focus-visible {
+  outline: 2px solid #FF4D2D;
+  outline-offset: 2px;
 }
 
-/* Dark theme for old authenticated pages */
-.dashboard {
-  background-color: #ffffff;
-  color: #000000;
+/* Hide scrollbars on horizontal story/filter strips while keeping scrollability */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
-#root {
-  width: 100%;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

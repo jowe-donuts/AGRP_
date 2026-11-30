@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import List, Optional
 
-from sqlalchemy import JSON
+from sqlalchemy import JSON, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, Relationship, SQLModel
 
@@ -155,3 +155,14 @@ class Match(SQLModel, table=True):
             "foreign_keys": "Match.candidate_id"
         }
     )
+
+
+class ItemBoost(SQLModel, table=True):
+    """Tracks user boosts (likes) on lost/found item posts."""
+
+    __table_args__ = (UniqueConstraint("item_id", "user_id", name="uq_itemboost_item_user"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    item_id: int = Field(foreign_key="item.id", index=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

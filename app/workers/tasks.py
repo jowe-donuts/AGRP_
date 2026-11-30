@@ -28,6 +28,11 @@ CELERY_APP.conf.task_routes = {"app.workers.tasks.*": {"queue": "agp"}}
 
 
 # Shared engine (used when tasks don’t reuse a FastAPI session).
+# WARNING: Do not run Celery workers on separate processes with this SQLite engine.
+# The engine is opened at import time and shares the SQLite connection pool;
+# concurrent worker processes will contend for file locks and can lose writes.
+# Future migration is planned to an external database (PostgreSQL) and per-worker
+# engine instances to eliminate this issue.
 ENGINE = get_engine()
 
 

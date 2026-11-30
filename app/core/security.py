@@ -75,11 +75,8 @@ def decode_access_token(token: str) -> TokenData:
         token_data = TokenData(sub=sub, role=payload.get("role"))
         return token_data
     except jwt.ExpiredSignatureError as exc:
-        print(f"DEBUG: Token expired: {exc}")
         raise
     except jwt.InvalidTokenError as exc:
-        print(f"DEBUG: Invalid token: {exc}")
         raise
     except Exception as exc:
-        print(f"DEBUG: Unexpected error decoding token: {type(exc).__name__}: {exc}")
         raise

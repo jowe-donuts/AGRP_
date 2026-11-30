@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../services/api';
-import { CATEGORY_DISPLAY } from '../constants/categories';
+import { transformItem } from '../utils/transformItem';
 import FeedPostCard from './FeedPostCard';
 
 export default function RedesignedLanding() {
@@ -34,30 +34,7 @@ export default function RedesignedLanding() {
       .list({ size: 6 })
       .then((res) => {
         if (!cancelled && Array.isArray(res) && res.length > 0) {
-          const mapped = res.map((item) => ({
-            id: item.id,
-            type: item.status === 'found' ? 'FOUND' : 'LOST',
-            title: item.title,
-            category: CATEGORY_DISPLAY[item.category] || 'Other',
-            location: item.location || 'Main Campus',
-            date: item.date_reported
-              ? new Date(item.date_reported).toLocaleDateString('en-US', {
-                  month: 'short',
-                  day: 'numeric',
-                })
-              : 'Recent',
-            description: item.description || '',
-            owner_id: item.owner_id,
-            authorName: item.author_name || null,
-            boostCount: item.boost_count ?? 0,
-            boosted: Boolean(item.boosted_by_me),
-            image: item.image_urls?.[0] || null,
-            matchScore:
-              item.match_scores?.[0]?.score != null
-                ? Number(item.match_scores[0].score).toFixed(0)
-                : null,
-          }));
-          setLiveItems(mapped);
+          setLiveItems(res.map(transformItem));
         }
       })
       .catch(() => {

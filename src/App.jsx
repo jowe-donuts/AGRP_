@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import StudentDashboard from './components/StudentDashboard';
 import AdminPage from './components/AdminPage';
-import { CATEGORY_DISPLAY } from './constants/categories';
 import RedesignedLanding from './components/RedesignedLanding';
 import AdminLogin from './components/AdminLogin';
 import { MatchModal, AiPhotoMatchModal } from './components/Shared';
 import { Loader } from 'lucide-react';
 import { useAuth } from './hooks/useAuth';
 import { api } from './services/api';
+import { transformItem } from './utils/transformItem';
 
 export default function App() {
   const { user, token, loading: authLoading, isAuthenticated, logout } = useAuth();
@@ -17,48 +17,14 @@ export default function App() {
   const [itemsLoading, setItemsLoading] = useState(false);
   const [isOfflineDemo, setIsOfflineDemo] = useState(false);
   const [error, setError] = useState('');
-  const [claims, setClaims] = useState([]);
 
   const isAdminRoute = window.location.hash === '#/admin';
 
   useEffect(() => {
     if (isAuthenticated && token) {
       loadItems();
-      if (user?.role === 'admin' || user?.role === 'staff') {
-        loadClaims();
-      }
     }
-  }, [isAuthenticated, token, user]);
-
-  const transformItem = (item) => ({
-    id: item.id,
-    type:
-      item.status === 'lost'
-        ? 'LOST'
-        : item.status === 'found'
-        ? 'FOUND'
-        : item.status?.toUpperCase() || 'LOST',
-    title: item.title,
-    category: CATEGORY_DISPLAY[item.category] || 'Other',
-    location: item.location || '',
-    date: item.date_reported
-      ? new Date(item.date_reported).toLocaleDateString('en-US', {
-          month: 'short',
-          day: 'numeric',
-        })
-      : 'Recently',
-    image: item.image_urls?.[0] || null,
-    description: item.description || '',
-    owner_id: item.owner_id,
-    authorName: item.author_name || null,
-    boostCount: item.boost_count ?? 0,
-    boosted: Boolean(item.boosted_by_me),
-    matchScore:
-      item.match_scores?.[0]?.score != null
-        ? Number(item.match_scores[0].score).toFixed(0)
-        : null,
-    matches: item.match_scores || null,
-  });
+  }, [isAuthenticated, token]);
 
   const loadItems = async () => {
     setItemsLoading(true);
@@ -78,15 +44,6 @@ export default function App() {
       setIsOfflineDemo(true);
     } finally {
       setItemsLoading(false);
-    }
-  };
-
-  const loadClaims = async () => {
-    try {
-      const result = await api.claims.list(token);
-      setClaims(Array.isArray(result) ? result : []);
-    } catch (err) {
-      console.error('Failed to load claims:', err);
     }
   };
 
@@ -138,9 +95,6 @@ export default function App() {
   const handleAddNewClaim = async () => {
     setSelectedMatchItem(null);
     setError('');
-    if (user?.role === 'admin' || user?.role === 'staff') {
-      loadClaims();
-    }
   };
 
   if (authLoading) {

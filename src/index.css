@@ -5,8 +5,6 @@
 @theme {
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-accent: #FF4D2D;
-  --color-accent-hover: #E03E20;
 }
 
 :root {

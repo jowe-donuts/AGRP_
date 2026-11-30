@@ -14,61 +14,6 @@ import { api } from '../services/api';
 import { CATEGORY_DISPLAY } from '../constants/categories';
 import FeedPostCard from './FeedPostCard';
 
-const ILLUSTRATIVE_ITEMS = [
-  {
-    id: 418,
-    type: 'FOUND',
-    title: 'Black Wireless Headphones',
-    category: 'Electronics',
-    location: 'Main Library, 2F',
-    date: '2h ago',
-    authorName: 'Carlo Reyes',
-    authorHandle: '@creyes',
-    description: 'Left on the charging table near the west study pods. Turned in to the library desk.',
-    image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80',
-    matchScore: '91',
-  },
-  {
-    id: 412,
-    type: 'LOST',
-    title: 'University Student ID',
-    category: 'IDs & Cards',
-    location: 'Science Bldg',
-    date: '5h ago',
-    authorName: 'Mia Santos',
-    authorHandle: '@miasantos',
-    description: 'Dropped my student ID in a clear sleeve somewhere between Room 302 and the quad.',
-    image: 'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=800&q=80',
-    matchScore: null,
-  },
-  {
-    id: 399,
-    type: 'FOUND',
-    title: 'Silver Keys on Ring',
-    category: 'Keys',
-    location: 'Student Union',
-    date: '1d ago',
-    authorName: 'Noah Cruz',
-    authorHandle: '@noahc',
-    description: 'Found 3 silver keys on a black lanyard near the coffee counter.',
-    image: 'https://images.unsplash.com/photo-1582139329536-e7284fece509?auto=format&fit=crop&w=800&q=80',
-    matchScore: '88',
-  },
-  {
-    id: 394,
-    type: 'LOST',
-    title: 'Navy Canvas Backpack',
-    category: 'Bags',
-    location: 'Engineering Hall',
-    date: '1d ago',
-    authorName: 'Jules Mendoza',
-    authorHandle: '@julesm',
-    description: 'Navy canvas backpack with lab notebooks and a silver carabiner on the front pocket.',
-    image: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=800&q=80',
-    matchScore: null,
-  },
-];
-
 export default function RedesignedLanding() {
   const { login, register } = useAuth();
 
@@ -80,7 +25,7 @@ export default function RedesignedLanding() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const [liveItems, setLiveItems] = useState(ILLUSTRATIVE_ITEMS);
+  const [liveItems, setLiveItems] = useState([]);
   const [filterType, setFilterType] = useState('ALL');
 
   useEffect(() => {
@@ -116,7 +61,7 @@ export default function RedesignedLanding() {
         }
       })
       .catch(() => {
-        // Keep illustrative feed items when backend is offline
+        // No fallback items; show empty state when the backend is offline
       });
     return () => {
       cancelled = true;
@@ -165,6 +110,14 @@ export default function RedesignedLanding() {
       setEmail('');
       setPassword('');
       setFullName('');
+
+      // Auto-route staff/admin to their dashboard
+      const role = result?.user?.role;
+      if (role === 'admin' || role === 'staff') {
+        window.location.hash = '/admin';
+      } else {
+        window.location.hash = '/';
+      }
     } catch (err) {
       setError(err.message || 'Authentication failed. Please check your credentials.');
     } finally {
@@ -212,6 +165,12 @@ export default function RedesignedLanding() {
             >
               Sign In
             </button>
+            <a
+              href="#/admin"
+              className="px-4 py-2 text-sm font-semibold text-[#64748B] hover:text-[#0F172A] transition-colors"
+            >
+              Staff
+            </a>
             <button
               type="button"
               onClick={() => openAuthModal(true)}

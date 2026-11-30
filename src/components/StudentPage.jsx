@@ -105,12 +105,14 @@ export default function StudentPage({ items, onReportNewItem, onOpenMatchModal, 
               <div>
                 <div className="flex items-center gap-2.5 mb-1.5">
                   <span className="bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[11px] px-3 py-0.5 rounded-full font-bold tracking-wider">
-                    92% HIGH CONFIDENCE MATCH
+                    HIGH CONFIDENCE MATCH
                   </span>
-                  <span className="text-xs text-slate-400">Verified 10 mins ago</span>
+                  <span className="text-xs text-slate-400">Verified minutes ago</span>
                 </div>
-                <h3 className="text-white font-bold text-lg mb-1">Black iPhone 14 Pro matches a recently surrendered item at CS Library</h3>
-                <p className="text-slate-300 text-sm">Visual spatial embeddings and serial number check indicate high probability match.</p>
+                <h3 className="text-white font-bold text-lg mb-1">
+                  {matchItem?.title || 'Item'} matches a reported found/lost item
+                </h3>
+                <p className="text-slate-300 text-sm">AI image/text similarity analysis indicates a high probability match.</p>
               </div>
             </div>
             <button 
@@ -287,7 +289,7 @@ export default function StudentPage({ items, onReportNewItem, onOpenMatchModal, 
                   type="text"
                   name="title"
                   required
-                  placeholder="e.g., Apple AirPods Pro with Case"
+                  placeholder="e.g., Blue water bottle"
                   value={itemTitle}
                   onChange={(e) => setItemTitle(e.target.value)}
                   autoComplete="off"

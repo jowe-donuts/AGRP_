@@ -424,7 +424,7 @@ export function AiPhotoMatchModal({ onClose, onOpenMatchModal }) {
             type="text"
             value={textQuery}
             onChange={(e) => setTextQuery(e.target.value)}
-            placeholder="Describe it, e.g. &ldquo;black iPhone 14 Pro with MagSafe case&rdquo;"
+            placeholder="Describe it, e.g., a black water bottle with a campus sticker"
             aria-label="Text description"
             className="w-full bg-[#F4F5F7] rounded-full px-4 py-2.5 text-xs text-[#0F172A] outline-none focus:ring-1 focus:ring-[#FF4D2D]"
           />

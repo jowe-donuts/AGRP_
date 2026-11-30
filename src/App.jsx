@@ -3,89 +3,11 @@ import StudentDashboard from './components/StudentDashboard';
 import AdminPage from './components/AdminPage';
 import { CATEGORY_DISPLAY } from './constants/categories';
 import RedesignedLanding from './components/RedesignedLanding';
+import AdminLogin from './components/AdminLogin';
 import { MatchModal, AiPhotoMatchModal } from './components/Shared';
 import { Loader } from 'lucide-react';
 import { useAuth } from './hooks/useAuth';
 import { api } from './services/api';
-
-const DEMO_FALLBACK_ITEMS = [
-  {
-    id: 1,
-    type: 'LOST',
-    title: 'Black iPhone 14 Pro',
-    category: 'Electronics',
-    location: 'Library, 3rd Floor',
-    date: '2h ago',
-    authorName: 'Mia Santos',
-    authorHandle: '@miasantos',
-    image: 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=800&q=80',
-    matchScore: '92',
-    description: 'Left near the quiet study pods by the window. Has a clear MagSafe case and a tiny crack on the corner.',
-  },
-  {
-    id: 2,
-    type: 'FOUND',
-    title: 'Sony WH-1000XM5 Headphones',
-    category: 'Electronics',
-    location: 'Student Center',
-    date: '4h ago',
-    authorName: 'Carlo Reyes',
-    authorHandle: '@creyes',
-    image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80',
-    matchScore: '78',
-    description: 'Found on the second-floor charging bench after the 2 PM lecture. Turned into the Student Center desk.',
-  },
-  {
-    id: 3,
-    type: 'LOST',
-    title: 'Navy Canvas Backpack',
-    category: 'Bags',
-    location: 'Engineering Hall 204',
-    date: '6h ago',
-    authorName: 'Jules Mendoza',
-    authorHandle: '@julesm',
-    image: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=800&q=80',
-    description: 'Navy canvas backpack with a silver keychain clipped to the front zipper. Contains lab notebooks.',
-  },
-  {
-    id: 4,
-    type: 'FOUND',
-    title: 'Brown Leather Wallet',
-    category: 'Wallets',
-    location: 'Student Union',
-    date: '1d ago',
-    authorName: 'Bea Lim',
-    authorHandle: '@bealim',
-    image: 'https://images.unsplash.com/photo-1627123424574-724758594e93?auto=format&fit=crop&w=800&q=80',
-    matchScore: '87',
-    description: 'Brown leather bifold wallet spotted near the espresso bar tables.',
-  },
-  {
-    id: 5,
-    type: 'FOUND',
-    title: 'Silver Dorm Keychain',
-    category: 'Keys',
-    location: 'Science Quad',
-    date: '1d ago',
-    authorName: 'Noah Cruz',
-    authorHandle: '@noahc',
-    image: 'https://images.unsplash.com/photo-1582139329536-e7284fece509?auto=format&fit=crop&w=800&q=80',
-    matchScore: '94',
-    description: 'Set of 3 silver keys on a black woven lanyard near the bike racks.',
-  },
-  {
-    id: 6,
-    type: 'FOUND',
-    title: 'Campus Student ID Card',
-    category: 'IDs & Cards',
-    location: 'Main Gate Desk',
-    date: '2d ago',
-    authorName: 'Campus Security',
-    authorHandle: '@security_desk',
-    image: 'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=800&q=80',
-    description: 'Student ID card in clear holder dropped at the north turnstile.',
-  },
-];
 
 export default function App() {
   const { user, token, loading: authLoading, isAuthenticated, logout } = useAuth();
@@ -96,6 +18,8 @@ export default function App() {
   const [isOfflineDemo, setIsOfflineDemo] = useState(false);
   const [error, setError] = useState('');
   const [claims, setClaims] = useState([]);
+
+  const isAdminRoute = window.location.hash === '#/admin';
 
   useEffect(() => {
     if (isAuthenticated && token) {
@@ -149,8 +73,8 @@ export default function App() {
       }
     } catch (err) {
       console.error('Failed to load items:', err);
-      setError('Unable to reach backend items API; displaying sample feed posts.');
-      setItems(DEMO_FALLBACK_ITEMS);
+      setError('Unable to reach backend items API.');
+      setItems([]);
       setIsOfflineDemo(true);
     } finally {
       setItemsLoading(false);
@@ -231,7 +155,7 @@ export default function App() {
   }
 
   if (!isAuthenticated) {
-    return <RedesignedLanding />;
+    return isAdminRoute ? <AdminLogin /> : <RedesignedLanding />;
   }
 
   return (

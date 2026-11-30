@@ -26,7 +26,6 @@ export function MatchModal({ item, onClose, onSubmitClaim }) {
     setError('');
 
     try {
-      // Get token from localStorage
       const token = localStorage.getItem('authToken');
       if (!token) {
         setError('Not authenticated. Please log in again.');
@@ -34,14 +33,12 @@ export function MatchModal({ item, onClose, onSubmitClaim }) {
         return;
       }
 
-      // Submit claim to backend API (with optional proof photo)
       const claimData = await api.claims.submit(token, item.id, proofFile);
 
       if (proofPreview) URL.revokeObjectURL(proofPreview);
       setProofFile(null);
       setProofPreview('');
 
-      // Call parent callback with claim data
       if (onSubmitClaim) {
         onSubmitClaim({
           id: claimData.id,
@@ -60,109 +57,135 @@ export function MatchModal({ item, onClose, onSubmitClaim }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-2xl w-full p-6 relative shadow-2xl max-h-[90vh] overflow-y-auto">
-        <button onClick={onClose} className="absolute top-5 right-5 text-slate-400 hover:text-white p-2 rounded-full bg-slate-800/50 z-10" aria-label="Close modal">
-          <X className="w-5 h-5" aria-hidden="true" />
+    <div className="fixed inset-0 z-50 bg-zinc-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-white border border-[#ece7e2] rounded-3xl max-w-2xl w-full p-6 relative shadow-2xl max-h-[90vh] overflow-y-auto text-zinc-900">
+        <button
+          onClick={onClose}
+          className="absolute top-5 right-5 text-zinc-500 hover:text-zinc-900 p-2 rounded-full bg-zinc-100 hover:bg-zinc-200 z-10"
+          aria-label="Close modal"
+        >
+          <X className="w-4 h-4" aria-hidden="true" />
         </button>
 
         {!submitted ? (
           <>
-            <div className="flex items-center gap-2 text-violet-400 text-xs font-bold uppercase tracking-wider mb-2">
-              <Sparkles className="w-4 h-4" /> AI Match &amp; Claim Review
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#fff0ec] text-[#d9482b] text-xs font-semibold mb-3">
+              <Sparkles className="w-3.5 h-3.5" /> AI Match &amp; Claim Review
             </div>
 
-            {/* Enlarged post */}
             {item.image && (
-              <img src={item.image} alt={item.title} className="w-full h-56 object-cover rounded-2xl border border-slate-800 mb-4" />
+              <img
+                src={item.image}
+                alt={item.title}
+                className="w-full h-60 object-cover rounded-2xl border border-[#ece7e2] mb-4"
+              />
             )}
-            <div className="flex items-center gap-2 flex-wrap mb-2">
-              <h2 className="text-xl font-bold text-white">{item.title}</h2>
-              <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${item.type === 'LOST' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}`}>
+
+            <div className="flex items-center gap-2 flex-wrap mb-1.5">
+              <h2 className="text-xl font-bold text-zinc-900">{item.title}</h2>
+              <span
+                className={`text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full ${
+                  item.type === 'LOST'
+                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                }`}
+              >
                 {item.type}
               </span>
             </div>
-            <p className="text-xs text-slate-400 mb-1">{item.category} &#183; {item.date}</p>
-            <p className="text-xs text-slate-400 mb-3">&#128205; {item.location || 'Location not specified'}</p>
+
+            <p className="text-xs text-zinc-500 mb-3">
+              {item.category} · {item.date} · 📍 {item.location || 'Location not specified'}
+            </p>
+
             {item.description && (
-              <p className="text-sm text-slate-300 bg-slate-950/60 border border-slate-800 rounded-xl p-3 mb-4">{item.description}</p>
+              <p className="text-sm text-zinc-700 bg-[#faf8f6] border border-[#ece7e2] rounded-xl p-3.5 mb-4">
+                {item.description}
+              </p>
             )}
 
-            <div className="grid grid-cols-2 gap-4 mb-6">
-              <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800">
-                <p className="text-xs text-slate-400 mb-1">AI Visual Match</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
+              <div className="bg-[#faf8f6] p-4 rounded-2xl border border-[#ece7e2]">
+                <p className="text-xs text-zinc-500 mb-1">AI Visual Match</p>
                 {bestMatch ? (
                   <>
-                    <p className="text-xl font-black text-emerald-400">{Number(bestMatch.score).toFixed(1)}%</p>
-                    <p className="text-[11px] text-slate-500 mt-1">Most similar to &ldquo;{bestMatch.candidate_title}&rdquo;</p>
+                    <p className="text-xl font-extrabold text-emerald-600">
+                      {Number(bestMatch.score).toFixed(1)}%
+                    </p>
+                    <p className="text-xs text-zinc-500 mt-1">
+                      Most similar to &ldquo;{bestMatch.candidate_title}&rdquo;
+                    </p>
                   </>
                 ) : (
                   <>
-                    <p className="text-sm font-bold text-slate-400">No AI match yet</p>
-                    <p className="text-[11px] text-slate-500 mt-1">We match each post against opposite-type items. You can still claim if you recognize this item.</p>
+                    <p className="text-sm font-bold text-zinc-800">No AI match yet</p>
+                    <p className="text-xs text-zinc-500 mt-1">
+                      You can still submit a claim if you recognize this item.
+                    </p>
                   </>
                 )}
               </div>
-              <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800">
-                <p className="text-xs text-slate-400 mb-1">Ownership Proof</p>
-                <p className="text-sm font-bold text-slate-200">Photo of the item</p>
-                <p className="text-[11px] text-slate-500 mt-1">Recommended - the admin compares your photo with the posted one before approving.</p>
+
+              <div className="bg-[#faf8f6] p-4 rounded-2xl border border-[#ece7e2]">
+                <p className="text-xs text-zinc-500 mb-1">Ownership Proof</p>
+                <p className="text-sm font-bold text-zinc-800">Photo Verification</p>
+                <p className="text-xs text-zinc-500 mt-1">
+                  Admin compares your proof photo with the posted item before approving.
+                </p>
               </div>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               {error && (
-                <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-red-400 text-sm">
+                <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-rose-700 text-xs">
                   {error}
                 </div>
               )}
+
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-2">
-                  <Upload className="w-3.5 h-3.5 inline mr-1.5" />Proof Photo (optional but recommended)
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                  <Upload className="w-3.5 h-3.5 inline mr-1.5 text-[#e85a3c]" />
+                  Proof Photo (optional but recommended)
                 </label>
                 <input
                   type="file"
                   accept="image/*"
                   onChange={handleProofChange}
                   disabled={loading}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-200 file:mr-3 file:rounded-lg file:border-0 file:bg-violet-600 file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-white disabled:opacity-50"
+                  className="w-full bg-[#faf8f6] border border-[#e4e4e7] rounded-xl px-3.5 py-2 text-xs text-zinc-700 file:mr-3 file:rounded-lg file:border-0 file:bg-[#e85a3c] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
                 />
                 {proofPreview && (
-                  <img src={proofPreview} alt="Proof preview" className="mt-2 max-h-32 rounded-xl border border-slate-800" />
+                  <img
+                    src={proofPreview}
+                    alt="Proof preview"
+                    className="mt-2 max-h-36 rounded-xl border border-[#ece7e2]"
+                  />
                 )}
-                <p className="text-[11px] text-slate-500 mt-2">A photo helps the admin verify ownership. You can still submit without one.</p>
               </div>
 
-              <button 
+              <button
                 type="submit"
                 disabled={loading}
-                className="w-full bg-violet-600 hover:bg-violet-500 disabled:bg-violet-600/50 text-white font-bold py-3 rounded-xl transition shadow-lg shadow-violet-600/30 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="w-full bg-[#e85a3c] hover:bg-[#d64c2f] disabled:opacity-50 text-white font-semibold py-3 rounded-xl text-sm transition flex items-center justify-center gap-2"
               >
-                {loading ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Submitting...
-                  </>
-                ) : (
-                  'Submit Claim for Admin Review'
-                )}
+                {loading ? 'Submitting...' : 'Submit Claim for Admin Review'}
               </button>
             </form>
           </>
         ) : (
           <div className="text-center py-8">
-            <div className="w-16 h-16 bg-emerald-500/20 text-emerald-400 rounded-full flex items-center justify-center mx-auto mb-4">
-              <CheckCircle className="w-8 h-8" />
+            <div className="w-14 h-14 bg-emerald-50 text-emerald-600 border border-emerald-200 rounded-full flex items-center justify-center mx-auto mb-4">
+              <CheckCircle className="w-7 h-7" />
             </div>
-            <h3 className="text-xl font-bold text-white mb-2">Claim Submitted Successfully!</h3>
-            <p className="text-slate-400 text-sm max-w-sm mx-auto mb-6">
-              Your claim has been logged and sent to the campus admin office. You will be notified via email once approved.
+            <h3 className="text-xl font-bold text-zinc-900 mb-2">Claim Submitted!</h3>
+            <p className="text-zinc-500 text-sm max-w-sm mx-auto mb-6">
+              Your claim has been logged for campus admin verification.
             </p>
-            <button 
+            <button
               onClick={onClose}
-              className="bg-slate-800 hover:bg-slate-700 text-white px-6 py-2.5 rounded-xl text-sm font-semibold transition"
+              className="bg-zinc-900 hover:bg-zinc-800 text-white px-6 py-2.5 rounded-xl text-sm font-semibold transition"
             >
-              Close Window
+              Back to Feed
             </button>
           </div>
         )}

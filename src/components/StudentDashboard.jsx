@@ -1,14 +1,26 @@
-import React, { useState, useEffect } from 'react';
-import { Search, Plus, Eye, Home, Package, LogOut } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  Search, Plus, Sparkles, MapPin, Calendar, Share2,
+  Heart, ArrowUpRight, LogOut, Check, Package, Upload
+} from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../services/api';
-import { CATEGORY_TO_ENUM, CATEGORIES } from '../constants/categories';
+import { CATEGORY_TO_ENUM } from '../constants/categories';
 
-export default function StudentDashboard({ items = [], onReportNewItem, onOpenMatchModal, user }) {
+export default function StudentDashboard({
+  items = [],
+  onReportNewItem,
+  onOpenMatchModal,
+  user
+}) {
   const { logout } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [showReportModal, setShowReportModal] = useState(false);
+  const [boostedIds, setBoostedIds] = useState({});
+  const [copiedId, setCopiedId] = useState(null);
+
   const [formData, setFormData] = useState({
     type: 'LOST',
     title: '',
@@ -16,26 +28,66 @@ export default function StudentDashboard({ items = [], onReportNewItem, onOpenMa
     location: '',
     description: ''
   });
-  const [imageFile, setImageFile] = useState(null);
   const [selectedImage, setSelectedImage] = useState(null);
   const [imagePreview, setImagePreview] = useState('');
+  const [formSubmitting, setFormSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
 
   const categories = ['All', 'Electronics', 'Wallets', 'Bags', 'Keys', 'IDs & Cards', 'My Posts'];
 
-  const filteredItems = items.filter(item => {
-    const matchesCategory = selectedCategory === 'All'
-      || selectedCategory === 'My Posts'
-      || item.category === selectedCategory;
-    const matchesSearch = (item.title?.toLowerCase() || '').includes(searchQuery.toLowerCase()) ||
-                          (item.location?.toLowerCase() || '').includes(searchQuery.toLowerCase());
-    const matchesMyPosts = selectedCategory !== 'My Posts' 
-    ? true 
-    : (user?.id ? item.owner_id === user.id : false);
-    return matchesCategory && matchesSearch && matchesMyPosts;
-  });
+  const filteredItems = useMemo(() => {
+    return items.filter((item) => {
+      const matchesCategory =
+        selectedCategory === 'All' ||
+        selectedCategory === 'My Posts' ||
+        item.category === selectedCategory;
 
-  const [formSubmitting, setFormSubmitting] = useState(false);
-  const [formError, setFormError] = useState('');
+      const matchesStatus =
+        statusFilter === 'ALL' || item.type === statusFilter;
+
+      const q = searchQuery.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        (item.title?.toLowerCase() || '').includes(q) ||
+        (item.location?.toLowerCase() || '').includes(q) ||
+        (item.description?.toLowerCase() || '').includes(q);
+
+      const matchesMyPosts =
+        selectedCategory !== 'My Posts' ||
+        (user?.id ? item.owner_id === user.id : false);
+
+      return matchesCategory && matchesStatus && matchesSearch && matchesMyPosts;
+    });
+  }, [items, selectedCategory, statusFilter, searchQuery, user]);
+
+  const getInitials = (name = 'Campus Member') =>
+    name
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((n) => n[0].toUpperCase())
+      .join('');
+
+  const toggleBoost = (id) => {
+    setBoostedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleShare = async (item) => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/?item=${item.id}`);
+      setCopiedId(item.id);
+      setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      // Clipboard fallback ignored
+    }
+  };
+
+  const handleImageChange = (e) => {
+    const file = e.target.files?.[0] || null;
+    if (imagePreview) URL.revokeObjectURL(imagePreview);
+    setSelectedImage(file);
+    setImagePreview(file ? URL.createObjectURL(file) : '');
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -50,12 +102,7 @@ export default function StudentDashboard({ items = [], onReportNewItem, onOpenMa
         return;
       }
 
-      // Determine endpoint based on type
-      const endpoint = formData.type === 'LOST' ? '/api/items/lost' : '/api/items/found';
-
-      // Map frontend category to backend enum
-      const backendCategory = categoryToEnum[formData.category] || 'other';
-
+      const backendCategory = CATEGORY_TO_ENUM[formData.category] || 'other';
       const formPayload = new FormData();
       formPayload.append('title', formData.title);
       formPayload.append('description', formData.description || 'No description provided');
@@ -65,11 +112,11 @@ export default function StudentDashboard({ items = [], onReportNewItem, onOpenMa
         formPayload.append('file', selectedImage);
       }
 
-      const newItem = formData.type === 'LOST'
-        ? await api.items.reportLost(token, formPayload)
-        : await api.items.reportFound(token, formPayload);
+      const newItem =
+        formData.type === 'LOST'
+          ? await api.items.reportLost(token, formPayload)
+          : await api.items.reportFound(token, formPayload);
 
-      // Call parent callback
       if (onReportNewItem) {
         onReportNewItem({
           id: newItem.id,
@@ -78,7 +125,7 @@ export default function StudentDashboard({ items = [], onReportNewItem, onOpenMa
           category: formData.category,
           location: formData.location,
           description: formData.description,
-          date: new Date().toLocaleDateString()
+          date: 'Just now'
         });
       }
 
@@ -94,424 +141,393 @@ export default function StudentDashboard({ items = [], onReportNewItem, onOpenMa
     }
   };
 
-  const handleImageChange = (e) => {
-    const file = e.target.files?.[0] || null;
-    if (imagePreview) URL.revokeObjectURL(imagePreview);
-    setSelectedImage(file);
-    setImagePreview(file ? URL.createObjectURL(file) : '');
-  };
-
   return (
-    <div style={{ backgroundColor: '#ffffff', color: '#000000', fontFamily: 'Chivo, -apple-system, sans-serif', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {/* Content area */}
-      <div style={{ display: 'flex', flex: 1 }}>
-        {/* Sidebar */}
-        <aside style={{
-          width: '280px',
-          backgroundColor: '#f9fafb',
-          borderRight: '1px solid #e5e7eb',
-          padding: '24px 0',
-          display: 'flex',
-          flexDirection: 'column',
-          height: 'calc(100vh)'
-        }}>
-          {/* Logo/Title */}
-          <div style={{ paddingLeft: '24px', paddingRight: '24px', marginBottom: '32px' }}>
-            <h1 style={{ fontSize: '16px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '-0.02em', margin: 0, marginBottom: '4px' }}>Gamit</h1>
-            <p style={{ fontSize: '11px', color: '#9ca3af', margin: 0, textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>Lost & Found</p>
-          </div>
-
-          {/* Report Button */}
-          <button
-            onClick={() => setShowReportModal(true)}
-            aria-label="Report a new item"
-            style={{
-              marginLeft: '12px',
-              marginRight: '12px',
-              marginBottom: '24px',
-              background: '#ff488b',
-              color: '#ffffff',
-              border: 'none',
-              padding: '12px 16px',
-              fontSize: '13px',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              borderRadius: '4px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-              fontFamily: 'inherit',
-              transition: 'background-color 0.2s'
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#e63a6f'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#ff488b'; }}
-          >
-            <Plus style={{ width: '16px', height: '16px' }} />
-            New Post
-          </button>
-
-          {/* Navigation */}
-          <nav style={{ paddingLeft: '12px', paddingRight: '12px', marginBottom: '32px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <a href="#" onClick={(e) => { e.preventDefault(); setSelectedCategory('All'); }} style={{ padding: '10px 12px', fontSize: '13px', fontWeight: 700, textTransform: 'uppercase', borderRadius: '4px', backgroundColor: selectedCategory === 'All' ? '#ff488b' : 'transparent', color: selectedCategory === 'All' ? '#ffffff' : '#6b7280', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px', fontFamily: 'inherit', transition: 'background-color 0.2s' }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#e63a6f'; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#ff488b'; }}>
-              <Home style={{ width: '16px', height: '16px' }} />
-              Feed
-            </a>
-            <a href="#" onClick={(e) => { e.preventDefault(); setSelectedCategory('My Posts'); }} style={{ padding: '10px 12px', fontSize: '13px', fontWeight: 700, textTransform: 'uppercase', borderRadius: '4px', backgroundColor: selectedCategory === 'My Posts' ? '#ff488b' : 'transparent', color: selectedCategory === 'My Posts' ? '#ffffff' : '#6b7280', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px', fontFamily: 'inherit', transition: 'background-color 0.2s, color 0.2s' }}>
-              <Package style={{ width: '16px', height: '16px' }} />
-              My Posts
-            </a>
-          </nav>
-
-          {/* Categories */}
-          <div style={{ paddingLeft: '12px', paddingRight: '12px', marginBottom: '16px' }}>
-            <p style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: '#9ca3af', marginBottom: '12px', paddingLeft: '8px', margin: '0 0 12px 0' }}>Categories</p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {categories.map(cat => (
-                <button
-                  key={cat}
-                  onClick={() => setSelectedCategory(cat)}
-                  aria-pressed={selectedCategory === cat}
-                  style={{
-                    padding: '10px 12px',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    borderRadius: '4px',
-                    border: 'none',
-                    background: selectedCategory === cat ? '#ff488b' : 'transparent',
-                    color: selectedCategory === cat ? '#ffffff' : '#6b7280',
-                    cursor: 'pointer',
-                    fontFamily: 'inherit',
-                    transition: 'background-color 0.2s, color 0.2s',
-                    textAlign: 'left'
-                  }}
-                  onMouseEnter={(e) => {
-                    if (selectedCategory !== cat) {
-                      e.currentTarget.style.backgroundColor = '#f0f0f0';
-                      e.currentTarget.style.color = '#000000';
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (selectedCategory !== cat) {
-                      e.currentTarget.style.backgroundColor = 'transparent';
-                      e.currentTarget.style.color = '#6b7280';
-                    }
-                  }}
-                >
-                  {cat}
-                </button>
-              ))}
+    <div className="min-h-screen bg-[#faf8f6] text-zinc-900 font-sans">
+      {/* Top Navbar */}
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-[#ece7e2]">
+        <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[#e85a3c] text-white font-extrabold flex items-center justify-center shadow-sm">
+              G
+            </div>
+            <div>
+              <div className="font-bold text-sm leading-tight text-zinc-900">Gamit</div>
+              <div className="text-[11px] text-zinc-500">campus feed</div>
             </div>
           </div>
 
-          {/* User Profile at Bottom */}
-          <div style={{ marginTop: 'auto', paddingLeft: '12px', paddingRight: '12px', borderTop: '1px solid #e5e7eb', paddingTop: '16px', paddingBottom: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
-              <div style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '50%',
-                backgroundColor: '#ff488b',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontWeight: 700,
-                fontSize: '16px',
-                color: '#ffffff',
-                flexShrink: 0
-              }}>
-                {user?.full_name?.charAt(0).toUpperCase()}
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <p style={{ margin: 0, fontWeight: 700, fontSize: '13px', color: '#000000' }}>{user?.full_name}</p>
-              </div>
-            </div>
+          <div className="hidden md:flex items-center gap-6 text-sm font-medium text-zinc-600">
             <button
+              type="button"
+              onClick={() => setSelectedCategory('All')}
+              className="text-zinc-900 font-semibold"
+            >
+              Live Feed
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('My Posts')}
+              className="hover:text-zinc-900 transition"
+            >
+              My Posts
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {user?.full_name && (
+              <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#faf8f6] border border-[#ece7e2] text-xs font-semibold text-zinc-700">
+                <span className="w-5 h-5 rounded-full bg-zinc-900 text-white text-[10px] flex items-center justify-center">
+                  {getInitials(user.full_name)}
+                </span>
+                <span>{user.full_name}</span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowReportModal(true)}
+              className="bg-[#e85a3c] hover:bg-[#d64c2f] text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-xl transition flex items-center gap-1.5 shadow-sm"
+            >
+              <Plus className="w-4 h-4" /> Post to Feed
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 logout();
                 window.location.reload();
               }}
               aria-label="Logout"
-              style={{
-                width: '100%',
-                background: '#f3f4f6',
-                border: '1px solid #d1d5db',
-                color: '#ff488b',
-                padding: '10px 12px',
-                fontSize: '12px',
-                fontWeight: 700,
-                textTransform: 'uppercase',
-                borderRadius: '4px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                fontFamily: 'inherit',
-                transition: 'background-color 0.2s, border-color 0.2s'
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#e5e7eb'; e.currentTarget.style.borderColor = '#ff488b'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#f3f4f6'; e.currentTarget.style.borderColor = '#d1d5db'; }}
+              className="p-2 rounded-xl border border-[#ece7e2] bg-white hover:bg-zinc-100 text-zinc-600 transition"
             >
-              <LogOut style={{ width: '14px', height: '14px' }} />
-              Logout
+              <LogOut className="w-4 h-4" />
             </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Split Layout */}
+      <main className="max-w-6xl mx-auto px-5 sm:px-8 py-8 lg:py-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Left Sticky Column */}
+        <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-5">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#fff0ec] text-[#d9482b] text-xs font-semibold">
+            <Sparkles className="w-3.5 h-3.5" /> Ay, Gamit Ko &apos;To! · Live Campus Feed
+          </div>
+
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-zinc-900 leading-[1.12]">
+            Your campus lost &amp; found, as a live social feed.
+          </h1>
+
+          <p className="text-sm text-zinc-600 leading-relaxed">
+            Post a photo in seconds, boost urgent sightings to your campus feed, and let AI visual matching connect lost items back to their owners.
+          </p>
+
+          <div className="flex flex-wrap gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowReportModal(true)}
+              className="bg-[#e85a3c] hover:bg-[#d64c2f] text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition flex items-center gap-1.5 shadow-sm"
+            >
+              Post to the Feed <Plus className="w-4 h-4" />
+            </button>
+            <a
+              href="#campus-feed"
+              className="bg-white hover:bg-zinc-50 text-zinc-800 border border-[#e4e4e7] text-sm font-semibold px-4 py-2.5 rounded-xl transition"
+            >
+              Scroll Live Feed
+            </a>
+          </div>
+
+          <div className="pt-2 flex flex-wrap gap-4 text-xs text-zinc-500 border-t border-[#ece7e2]">
+            <span>✓ Campus-verified accounts</span>
+            <span>✦ AI photo matching</span>
           </div>
         </aside>
 
-        {/* Main Content */}
-        <main style={{ marginLeft: '280px', flex: 1, padding: '32px' }}>
-          <div style={{ maxWidth: '1000px' }}>
-            {/* Header with Search */}
-            <div style={{ marginBottom: '32px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px', gap: '20px' }}>
-                <div>
-                  <h2 style={{ fontSize: 'clamp(28px, 4vw, 40px)', fontWeight: 900, letterSpacing: '-0.05em', margin: 0, marginBottom: '8px', textTransform: 'uppercase' }}>
-                    {selectedCategory === 'All' ? 'All Items' : selectedCategory}
-                  </h2>
-                  <p style={{ fontSize: '14px', color: '#6b7280', margin: 0 }}>
-                    {filteredItems.length} item{filteredItems.length !== 1 ? 's' : ''} found
-                  </p>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', backgroundColor: '#ffffff', borderRadius: '4px', padding: '10px 12px', border: '1px solid #e5e7eb', minWidth: '250px' }}>
-                  <Search style={{ width: '14px', height: '14px', color: '#9ca3af' }} />
-                  <input
-                    type="search"
-                    placeholder="Search…"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    autoComplete="off"
-                    aria-label="Search items"
-                    style={{ flex: 1, background: 'none', border: 'none', color: '#000000', fontSize: '13px', outline: 'none', fontFamily: 'inherit' }}
-                  />
-                </div>
-              </div>
+        {/* Right Feed Column */}
+        <section id="campus-feed" className="lg:col-span-8 space-y-5">
+          {/* Search & Filter Bar */}
+          <div className="bg-white border border-[#ece7e2] rounded-2xl p-4 shadow-sm space-y-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-3" />
+              <input
+                type="search"
+                placeholder="Search items, buildings, or descriptions..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full bg-[#faf8f6] border border-[#e4e4e7] rounded-xl pl-10 pr-4 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-[#e85a3c]"
+              />
             </div>
 
-            {/* Items Grid - Small Containers */}
-            {filteredItems.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '60px 20px', backgroundColor: '#f9fafb', borderRadius: '4px' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '8px', color: '#000000' }}>No items found</h3>
-                <p style={{ fontSize: '13px', color: '#6b7280' }}>Try a different category or search term</p>
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '16px' }}>
-                {filteredItems.map(item => (
-                  <div
-                    key={item.id}
-                    style={{
-                      backgroundColor: '#ffffff',
-                      border: '1px solid #e5e7eb',
-                      borderRadius: '4px',
-                      overflow: 'hidden',
-                      transition: 'border-color 0.2s, box-shadow 0.2s',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      height: '100%'
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.borderColor = '#ff488b';
-                      e.currentTarget.style.boxShadow = '0 4px 12px rgba(255, 72, 139, 0.1)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.borderColor = '#e5e7eb';
-                      e.currentTarget.style.boxShadow = 'none';
-                    }}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {categories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+                      selectedCategory === cat
+                        ? 'bg-zinc-900 text-white'
+                        : 'bg-[#faf8f6] text-zinc-600 hover:bg-zinc-200/70 border border-[#ece7e2]'
+                    }`}
                   >
-                    {/* Image */}
-                    {item.image && (
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1 bg-[#faf8f6] p-1 rounded-full border border-[#ece7e2]">
+                {['ALL', 'LOST', 'FOUND'].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setStatusFilter(st)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition ${
+                      statusFilter === st
+                        ? 'bg-[#e85a3c] text-white'
+                        : 'text-zinc-500 hover:text-zinc-900'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Feed Cards */}
+          {filteredItems.length === 0 ? (
+            <div className="bg-white border border-[#ece7e2] rounded-2xl p-12 text-center">
+              <Package className="w-8 h-8 text-zinc-400 mx-auto mb-2" />
+              <h3 className="font-bold text-base text-zinc-900">No items match your filter</h3>
+              <p className="text-xs text-zinc-500 mt-1">Try resetting your search or switching categories.</p>
+            </div>
+          ) : (
+            filteredItems.map((item) => {
+              const posterName =
+                item.owner_id === user?.id && user?.full_name
+                  ? user.full_name
+                  : item.poster_name || 'Campus Member';
+              const handle = `@${posterName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'student'}`;
+              const isBoosted = !!boostedIds[item.id];
+              const formattedScore = item.matchScore
+                ? String(item.matchScore).includes('%')
+                  ? item.matchScore
+                  : `${item.matchScore}%`
+                : null;
+
+              return (
+                <article
+                  key={item.id}
+                  className="bg-white border border-[#ece7e2] hover:border-zinc-300 rounded-2xl p-5 shadow-sm transition space-y-3.5"
+                >
+                  {/* Card Top */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-full bg-zinc-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                        {getInitials(posterName)}
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-sm text-zinc-900">{posterName}</span>
+                          <span className="text-xs text-zinc-400">{handle}</span>
+                          <span className="text-xs text-zinc-400">· {item.date || 'Recently'}</span>
+                        </div>
+                        <div className="flex items-center gap-3 text-xs text-zinc-500 mt-0.5 flex-wrap">
+                          {item.location && (
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="w-3 h-3 text-[#e85a3c]" />
+                              {item.location}
+                            </span>
+                          )}
+                          {item.category && (
+                            <span className="text-zinc-400">#{item.category.replace(/\s+/g, '')}</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider shrink-0 ${
+                        item.type === 'FOUND'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-rose-50 text-rose-700 border border-rose-200'
+                      }`}
+                    >
+                      {item.type}
+                    </span>
+                  </div>
+
+                  {/* Title & Description */}
+                  <div>
+                    <h2 className="text-lg font-bold text-zinc-900">{item.title}</h2>
+                    {item.description && (
+                      <p className="text-sm text-zinc-600 mt-1 leading-relaxed">{item.description}</p>
+                    )}
+                  </div>
+
+                  {/* Photo Frame */}
+                  {item.image && (
+                    <div
+                      onClick={() => onOpenMatchModal(item)}
+                      className="relative rounded-xl overflow-hidden border border-[#ece7e2] bg-zinc-100 cursor-pointer group"
+                    >
                       <img
                         src={item.image}
                         alt={item.title}
-                        style={{ width: '100%', height: '120px', objectFit: 'cover', display: 'block' }}
                         loading="lazy"
+                        className="w-full max-h-[380px] object-cover group-hover:scale-[1.01] transition duration-300"
                       />
-                    )}
-
-                    {/* Content */}
-                    <div style={{ padding: '12px', flex: 1, display: 'flex', flexDirection: 'column' }}>
-                      {/* Badge */}
-                      {item.type && (
-                        <span style={{
-                          display: 'inline-block',
-                          padding: '3px 8px',
-                          fontSize: '9px',
-                          fontWeight: 700,
-                          textTransform: 'uppercase',
-                          borderRadius: '2px',
-                          backgroundColor: item.type === 'LOST' ? 'rgba(220, 38, 38, 0.1)' : 'rgba(22, 163, 74, 0.1)',
-                          color: item.type === 'LOST' ? '#dc2626' : '#16a34a',
-                          marginBottom: '8px',
-                          width: 'fit-content'
-                        }}>
-                          {item.type}
+                      {formattedScore && (
+                        <span className="absolute top-3 right-3 bg-zinc-900/85 backdrop-blur-md text-white text-xs font-semibold px-3 py-1 rounded-full flex items-center gap-1.5 shadow">
+                          <Sparkles className="w-3.5 h-3.5 text-[#ff8a70]" />
+                          {formattedScore} AI Match
                         </span>
                       )}
+                    </div>
+                  )}
 
-                      {/* Title */}
-                      <h3 style={{ fontSize: '13px', fontWeight: 700, margin: 0, marginBottom: '4px', color: '#000000', lineHeight: 1.3 }}>{item.title}</h3>
-
-                      {/* Location */}
-                      <p style={{ fontSize: '11px', color: '#6b7280', margin: 0, marginBottom: '6px' }}>📍 {item.location}</p>
-
-                      {/* Date */}
-                      <p style={{ fontSize: '11px', color: '#6b7280', margin: 0, marginBottom: '8px' }}>📅 {item.date || 'Recently'}</p>
-
-                      {/* Match score if available */}
-                      {item.matchScore && (
-                        <div style={{ padding: '4px 6px', backgroundColor: 'rgba(255, 72, 139, 0.1)', borderRadius: '2px', color: '#ff488b', fontSize: '10px', fontWeight: 700, marginBottom: '8px', textAlign: 'center' }}>
-                          {item.matchScore} MATCH
-                        </div>
-                      )}
-
-                      {/* CTA */}
+                  {/* Footer Actions */}
+                  <div className="pt-2.5 border-t border-[#f3efeb] flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <button
-                        onClick={() => onOpenMatchModal(item)}
-                        aria-label={`View details for ${item.title}`}
-                        style={{
-                          width: '100%',
-                          background: '#ff488b',
-                          color: '#ffffff',
-                          border: 'none',
-                          padding: '8px',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          textTransform: 'uppercase',
-                          borderRadius: '4px',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '4px',
-                          fontFamily: 'inherit',
-                          marginTop: 'auto',
-                          transition: 'background-color 0.2s'
-                        }}
-                        onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#e63a6f'; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#ff488b'; }}
+                        type="button"
+                        onClick={() => toggleBoost(item.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 ${
+                          isBoosted
+                            ? 'bg-[#fff0ec] border-[#f7c5b8] text-[#d9482b]'
+                            : 'bg-[#faf8f6] border-[#ece7e2] text-zinc-700 hover:bg-zinc-100'
+                        }`}
                       >
-                        <Eye style={{ width: '12px', height: '12px' }} />
-                        View
+                        <Heart className={`w-3.5 h-3.5 ${isBoosted ? 'fill-[#e85a3c] text-[#e85a3c]' : ''}`} />
+                        {isBoosted ? '1 Boost' : '0 Boost'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenMatchModal(item)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#faf8f6] border border-[#ece7e2] text-zinc-700 hover:bg-zinc-100 transition flex items-center gap-1.5"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[#e85a3c]" />
+                        AI Match
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleShare(item)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#faf8f6] border border-[#ece7e2] text-zinc-700 hover:bg-zinc-100 transition flex items-center gap-1.5"
+                      >
+                        {copiedId === item.id ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" /> Copied
+                          </>
+                        ) : (
+                          <>
+                            <Share2 className="w-3.5 h-3.5" /> Share
+                          </>
+                        )}
                       </button>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </main>
-      </div>
 
-      {/* Report Modal */}
+                    <button
+                      type="button"
+                      onClick={() => onOpenMatchModal(item)}
+                      className="bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition flex items-center gap-1"
+                    >
+                      View &amp; Claim <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </section>
+      </main>
+
+      {/* Post to Feed Modal */}
       {showReportModal && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 1000, backgroundColor: 'rgba(0, 0, 0, 0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', overscrollBehavior: 'contain' }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '4px', maxWidth: '500px', width: '100%', maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 25px rgba(0, 0, 0, 0.15)', position: 'relative' }}>
-            {/* Header */}
-            <div style={{ padding: '20px', borderBottom: '1px solid #e5e7eb', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0, textTransform: 'uppercase' }}>Report Item</h2>
+        <div className="fixed inset-0 z-50 bg-zinc-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-[#ece7e2] rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl">
+            <div className="px-6 py-4 border-b border-[#ece7e2] flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-zinc-900">Post to Campus Feed</h2>
+                <p className="text-xs text-zinc-500">Add a photo so AI visual matching can scan opposite-type posts.</p>
+              </div>
               <button
+                type="button"
                 onClick={() => setShowReportModal(false)}
-                aria-label="Close modal"
-                style={{ background: 'none', border: 'none', fontSize: '24px', cursor: 'pointer', color: '#9ca3af', fontFamily: 'inherit', transition: 'color 0.2s' }}
-                onMouseEnter={(e) => { e.currentTarget.style.color = '#ff488b'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.color = '#9ca3af'; }}
+                className="w-8 h-8 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-600 flex items-center justify-center"
               >
                 ✕
               </button>
             </div>
 
-            {/* Body */}
-            <form onSubmit={handleSubmit} style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              {/* Error Message */}
+            <form onSubmit={handleSubmit} className="p-6 space-y-4">
               {formError && (
-                <div style={{ padding: '12px', backgroundColor: 'rgba(220, 38, 38, 0.1)', borderRadius: '4px', color: '#dc2626', fontSize: '13px', border: '1px solid rgba(220, 38, 38, 0.3)' }}>
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
                   {formError}
                 </div>
               )}
-              
-              {/* Item Type */}
+
               <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, textTransform: 'uppercase', marginBottom: '10px', color: '#000000' }}>Item Type</label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setFormData({ ...formData, type: 'LOST' })}
-                    aria-pressed={formData.type === 'LOST'}
-                    style={{
-                      padding: '12px',
-                      fontSize: '13px',
-                      fontWeight: 700,
-                      textTransform: 'uppercase',
-                      borderRadius: '4px',
-                      border: formData.type === 'LOST' ? 'none' : '1px solid #d1d5db',
-                      background: formData.type === 'LOST' ? '#ff488b' : '#ffffff',
-                      color: formData.type === 'LOST' ? '#ffffff' : '#000000',
-                      cursor: 'pointer',
-                      fontFamily: 'inherit',
-                      transition: 'background-color 0.2s, color 0.2s'
-                    }}
-                  >
-                    Lost Item
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFormData({ ...formData, type: 'FOUND' })}
-                    aria-pressed={formData.type === 'FOUND'}
-                    style={{
-                      padding: '12px',
-                      fontSize: '13px',
-                      fontWeight: 700,
-                      textTransform: 'uppercase',
-                      borderRadius: '4px',
-                      border: formData.type === 'FOUND' ? 'none' : '1px solid #d1d5db',
-                      background: formData.type === 'FOUND' ? '#ff488b' : '#ffffff',
-                      color: formData.type === 'FOUND' ? '#ffffff' : '#000000',
-                      cursor: 'pointer',
-                      fontFamily: 'inherit',
-                      transition: 'background-color 0.2s, color 0.2s'
-                    }}
-                  >
-                    Found Item
-                  </button>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Post Type</label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {['LOST', 'FOUND'].map((typeOption) => (
+                    <button
+                      key={typeOption}
+                      type="button"
+                      onClick={() => setFormData({ ...formData, type: typeOption })}
+                      className={`py-2.5 rounded-xl text-xs font-bold border transition ${
+                        formData.type === typeOption
+                          ? 'bg-[#e85a3c] text-white border-[#e85a3c]'
+                          : 'bg-[#faf8f6] text-zinc-700 border-[#e4e4e7]'
+                      }`}
+                    >
+                      {typeOption === 'LOST' ? 'I Lost an Item' : 'I Found an Item'}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {/* Title */}
               <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, textTransform: 'uppercase', marginBottom: '8px', color: '#000000' }} htmlFor="title">Title</label>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5" htmlFor="title">
+                  Item Name
+                </label>
                 <input
                   id="title"
                   type="text"
                   required
-                  placeholder="e.g., Black iPhone 14 Pro"
+                  placeholder="e.g., Nautica Navy Backpack"
                   value={formData.title}
                   onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  style={{ width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: '4px', fontSize: '14px', fontFamily: 'inherit', backgroundColor: '#ffffff', color: '#000000' }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#e4e4e7] bg-[#faf8f6] text-sm focus:outline-none focus:border-[#e85a3c]"
                 />
               </div>
 
-              {/* Category & Location */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, textTransform: 'uppercase', marginBottom: '8px', color: '#000000' }} htmlFor="category">Category</label>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1.5" htmlFor="category">
+                    Category
+                  </label>
                   <select
                     id="category"
                     value={formData.category}
                     onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    style={{ width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: '4px', fontSize: '14px', fontFamily: 'inherit', backgroundColor: '#ffffff', color: '#000000' }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#e4e4e7] bg-[#faf8f6] text-sm focus:outline-none focus:border-[#e85a3c]"
                   >
                     <option>Electronics</option>
                     <option>Wallets</option>
                     <option>Bags</option>
                     <option>Keys</option>
-                    <option>IDs & Cards</option>
+                    <option>IDs &amp; Cards</option>
                   </select>
                 </div>
+
                 <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, textTransform: 'uppercase', marginBottom: '8px', color: '#000000' }} htmlFor="location">Location</label>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1.5" htmlFor="location">
+                    Campus Location
+                  </label>
                   <input
                     id="location"
                     type="text"
@@ -519,77 +535,72 @@ export default function StudentDashboard({ items = [], onReportNewItem, onOpenMa
                     placeholder="e.g., Library, 3rd Floor"
                     value={formData.location}
                     onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                    style={{ width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: '4px', fontSize: '14px', fontFamily: 'inherit', backgroundColor: '#ffffff', color: '#000000' }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#e4e4e7] bg-[#faf8f6] text-sm focus:outline-none focus:border-[#e85a3c]"
                   />
                 </div>
               </div>
 
-              {/* Description */}
               <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, textTransform: 'uppercase', marginBottom: '8px', color: '#000000' }} htmlFor="description">Description</label>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5" htmlFor="description">
+                  Description
+                </label>
                 <textarea
                   id="description"
-                  placeholder="Color, brand, distinguishing features…"
+                  rows={3}
+                  placeholder="Color, brand, stickers, or distinguishing details..."
                   value={formData.description}
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  style={{ width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: '4px', fontSize: '14px', fontFamily: 'inherit', backgroundColor: '#ffffff', color: '#000000', minHeight: '80px', resize: 'vertical' }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#e4e4e7] bg-[#faf8f6] text-sm focus:outline-none focus:border-[#e85a3c]"
                 />
               </div>
 
-              {/* Image Upload */}
               <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, textTransform: 'uppercase', marginBottom: '8px', color: '#000000' }} htmlFor="image">Upload Image</label>
-                <p style={{ margin: '0 0 8px', fontSize: '12px', color: '#6b7280' }}>Recommended - a photo enables AI matching. Without one, only your title and description are used.</p>
-                <input
-                  id="image"
-                  type="file"
-                  accept="image/*"
-                  onChange={handleImageChange}
-                  style={{ width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: '4px', fontSize: '14px', fontFamily: 'inherit', backgroundColor: '#ffffff', color: '#000000' }}
-                />
-                {selectedImage && (
-                  <div style={{ marginTop: '8px', fontSize: '12px', color: '#4caf50' }}>
-                    Image selected: {selectedImage.name}
-                  </div>
-                )}
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5" htmlFor="image">
+                  Photo (Recommended for AI Match)
+                </label>
+                <label
+                  htmlFor="image"
+                  className="flex flex-col items-center justify-center gap-1.5 border-2 border-dashed border-[#e4e4e7] hover:border-[#e85a3c] rounded-2xl p-4 bg-[#faf8f6] cursor-pointer transition"
+                >
+                  <Upload className="w-5 h-5 text-[#e85a3c]" />
+                  <span className="text-xs font-semibold text-zinc-700">
+                    {selectedImage ? selectedImage.name : 'Click to upload item photo'}
+                  </span>
+                  <input
+                    id="image"
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageChange}
+                    className="hidden"
+                  />
+                </label>
                 {imagePreview && (
-                  <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'center' }}>
-                    <img
-                      src={imagePreview}
-                      alt="Image preview"
-                      style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid #d1d5db', marginTop: '8px' }}
-                    />
-                  </div>
+                  <img
+                    src={imagePreview}
+                    alt="Preview"
+                    className="mt-3 w-full max-h-48 object-cover rounded-xl border border-[#ece7e2]"
+                  />
                 )}
               </div>
 
-              {/* Footer */}
-              <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', paddingTop: '12px', borderTop: '1px solid #e5e7eb' }}>
+              <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => { setShowReportModal(false); setFormError(''); }}
+                  onClick={() => {
+                    setShowReportModal(false);
+                    setFormError('');
+                  }}
                   disabled={formSubmitting}
-                  style={{ padding: '10px 20px', fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', borderRadius: '4px', border: '1px solid #d1d5db', background: '#ffffff', color: '#000000', cursor: 'pointer', fontFamily: 'inherit', transition: 'background-color 0.2s', opacity: formSubmitting ? 0.5 : 1 }}
-                  onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#f3f4f6'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#ffffff'; }}
+                  className="px-4 py-2.5 rounded-xl border border-[#e4e4e7] text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={formSubmitting}
-                  style={{ padding: '10px 20px', fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', borderRadius: '4px', border: 'none', background: formSubmitting ? '#f9a8c4' : '#ff488b', color: '#ffffff', cursor: formSubmitting ? 'not-allowed' : 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: '6px', transition: 'background-color 0.2s' }}
-                  onMouseEnter={(e) => { if (!formSubmitting) e.currentTarget.style.backgroundColor = '#e63a6f'; }}
-                  onMouseLeave={(e) => { if (!formSubmitting) e.currentTarget.style.backgroundColor = '#ff488b'; }}
+                  className="px-5 py-2.5 rounded-xl bg-[#e85a3c] hover:bg-[#d64c2f] disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5"
                 >
-                  {formSubmitting ? (
-                    <>Submitting…</>
-                  ) : (
-                    <>
-                      <Plus style={{ width: '14px', height: '14px' }} />
-                      Submit Report
-                    </>
-                  )}
+                  {formSubmitting ? 'Posting...' : 'Publish to Feed'}
                 </button>
               </div>
             </form>

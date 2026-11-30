@@ -14,6 +14,15 @@ from app.db.session import get_session
 router = APIRouter(prefix="/api/claims", tags=["claims"])
 
 
+def _require_verified_staff(current_user: User = Depends(require_role(Role.STAFF))) -> User:
+    if not current_user.is_email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your email address before managing claims.",
+        )
+    return current_user
+
+
 # -----------------------------------------------------------------------
 # Shared claim state mutation helper
 # -----------------------------------------------------------------------
@@ -89,19 +98,22 @@ def create_claim(
 
     The claim starts in CLAIMED status and awaits staff/admin verification.
     """
-    # Verify item exists
+    if not current_user.is_email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your email address before submitting a claim.",
+        )
+
     item = session.get(Item, item_id)
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
 
-    # Terminal states can no longer be claimed
     if item.status in (ItemStatus.VERIFIED, ItemStatus.RETURNED):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This item is no longer available for claim.",
         )
 
-    # A user can't claim the same item twice
     existing = session.exec(
         select(Claim).where(Claim.item_id == item_id, Claim.claimant_id == current_user.id)
     ).first()
@@ -111,7 +123,6 @@ def create_claim(
             detail="You have already claimed this item",
         )
 
-    # A pending claim by anyone else blocks a competing claim
     pending = session.exec(
         select(Claim).where(Claim.item_id == item_id, Claim.status == ItemStatus.CLAIMED)
     ).first()
@@ -121,7 +132,6 @@ def create_claim(
             detail="A claim is already pending for this item.",
         )
 
-    # Save optional proof image (same storage/validation as item uploads)
     proof_url = None
     if proof_image and proof_image.filename:
         try:
@@ -129,7 +139,6 @@ def create_claim(
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
-    # Create claim
     claim = Claim(
         item_id=item_id,
         claimant_id=current_user.id,
@@ -151,14 +160,9 @@ def list_my_claims(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """
-    Retrieve the claim history for the current user.
-
-    Returns all claims made by the user, ordered by most recent.
-    """
+    """Retrieve the claim history for the current user."""
     stmt = select(Claim).where(Claim.claimant_id == current_user.id).order_by(Claim.created_at.desc())
     claims = list(session.exec(stmt).all())
-    # Batch-fetch all referenced items in one query (avoids N+1 session.get per claim)
     item_ids = {c.item_id for c in claims}
     items = (
         {i.id: i for i in session.exec(select(Item).where(Item.id.in_(item_ids))).all()}
@@ -186,7 +190,6 @@ def read_claim(
     if not claim:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Claim not found")
 
-    # RBAC: only the claimant or staff/admin can view
     if (
         current_user.id != claim.claimant_id
         and current_user.role not in [Role.STAFF, Role.ADMIN]
@@ -199,7 +202,7 @@ def read_claim(
 
 
 # -----------------------------------------------------------------------
-# List claims (staff/admin only)
+# List claims (verified staff/admin only)
 # -----------------------------------------------------------------------
 @router.get(
     "/",
@@ -209,14 +212,10 @@ def read_claim(
 def list_claims(
     status_filter: Optional[ItemStatus] = None,
     item_id: Optional[int] = None,
-    current_user: User = Depends(require_role(Role.STAFF)),
+    current_user: User = Depends(_require_verified_staff),
     session: Session = Depends(get_session),
 ):
-    """
-    Retrieve all claims. Optionally filter by status or item_id.
-
-    Only accessible to staff or admin.
-    """
+    """Retrieve all claims. Optionally filter by status or item_id."""
     stmt = select(Claim)
 
     if status_filter:
@@ -228,7 +227,7 @@ def list_claims(
 
 
 # -----------------------------------------------------------------------
-# Approve a claim (staff/admin only)
+# Approve a claim (verified staff/admin only)
 # -----------------------------------------------------------------------
 @router.patch(
     "/{claim_id}/approve",
@@ -237,14 +236,10 @@ def list_claims(
 )
 def approve_claim(
     claim_id: int,
-    current_user: User = Depends(require_role(Role.STAFF)),
+    current_user: User = Depends(_require_verified_staff),
     session: Session = Depends(get_session),
 ):
-    """
-    Approve a claim after verification. Moves the claim (and item) to VERIFIED status.
-
-    Only accessible to staff or admin.
-    """
+    """Approve a claim after verification. Moves the claim (and item) to VERIFIED status."""
     claim = session.get(Claim, claim_id)
     if not claim:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Claim not found")
@@ -256,7 +251,7 @@ def approve_claim(
 
 
 # -----------------------------------------------------------------------
-# Reject a claim (staff/admin only)
+# Reject a claim (verified staff/admin only)
 # -----------------------------------------------------------------------
 @router.patch(
     "/{claim_id}/reject",
@@ -265,7 +260,7 @@ def approve_claim(
 )
 def reject_claim(
     claim_id: int,
-    current_user: User = Depends(require_role(Role.STAFF)),
+    current_user: User = Depends(_require_verified_staff),
     session: Session = Depends(get_session),
 ):
     """Reject a claim and preserve it in the claim history."""
@@ -281,7 +276,7 @@ def reject_claim(
 
 
 # -----------------------------------------------------------------------
-# Mark item as returned (staff/admin only)
+# Mark item as returned (verified staff/admin only)
 # -----------------------------------------------------------------------
 @router.patch(
     "/{claim_id}/return",
@@ -290,14 +285,10 @@ def reject_claim(
 )
 def return_item(
     claim_id: int,
-    current_user: User = Depends(require_role(Role.STAFF)),
+    current_user: User = Depends(_require_verified_staff),
     session: Session = Depends(get_session),
 ):
-    """
-    Mark an approved claim as RETURNED (i.e., the item was successfully returned to the owner).
-
-    Only accessible to staff or admin.
-    """
+    """Mark an approved claim as RETURNED (i.e., the item was successfully returned to the owner)."""
     claim = session.get(Claim, claim_id)
     if not claim:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Claim not found")

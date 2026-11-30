@@ -1,29 +1,152 @@
 import React, { useState } from 'react';
-import { Loader } from 'lucide-react';
+import { Loader, Sparkles, MapPin, Heart, Share2, ArrowUpRight, Plus, MailCheck, RotateCcw } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 
+const API_BASE = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
+
 export default function RedesignedLanding() {
-  const [isRegister, setIsRegister] = useState(false);
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register' | 'verify'
+  const [accountRole, setAccountRole] = useState('student'); // 'student' | 'staff'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [studentId, setStudentId] = useState('');
+  const [employeeNumber, setEmployeeNumber] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [devCodeHint, setDevCodeHint] = useState('');
+  const [infoMessage, setInfoMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showModal, setShowModal] = useState(false);
-  const { login, register } = useAuth();
+  const { login } = useAuth();
+
+  const handleRegister = async () => {
+    const payload = {
+      email: email.trim(),
+      password,
+      full_name: fullName.trim(),
+      role: accountRole,
+      student_id: accountRole === 'student' ? studentId.trim() : null,
+      employee_number: accountRole === 'staff' ? employeeNumber.trim() : null,
+    };
+
+    const res = await fetch(`${API_BASE}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || 'Registration failed');
+    }
+
+    setDevCodeHint(data.dev_verification_code || '');
+    setInfoMessage(data.message || 'Enter the 6-digit verification code sent to your email.');
+    setAuthMode('verify');
+  };
+
+  const handleLogin = async () => {
+    if (accountRole === 'staff') {
+      const formBody = new URLSearchParams();
+      formBody.append('username', email.trim());
+      formBody.append('password', password);
+
+      const res = await fetch(`${API_BASE}/api/auth/login/staff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: formBody.toString(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (typeof data.detail === 'object' && data.detail?.code === 'EMAIL_NOT_VERIFIED') {
+          setDevCodeHint(data.detail.dev_verification_code || '');
+          setInfoMessage(data.detail.message || 'Please verify your email to continue.');
+          setAuthMode('verify');
+          return;
+        }
+        throw new Error(typeof data.detail === 'string' ? data.detail : 'Staff sign-in failed');
+      }
+      if (data.access_token) {
+        localStorage.setItem('authToken', data.access_token);
+        window.location.hash = '#/admin';
+        window.location.reload();
+      }
+      return;
+    }
+
+    const result = await login(email.trim(), password);
+    if (result?.success) {
+      window.location.reload();
+      return;
+    }
+
+    const rawErr = result?.error;
+    if (typeof rawErr === 'object' && rawErr?.code === 'EMAIL_NOT_VERIFIED') {
+      setDevCodeHint(rawErr.dev_verification_code || '');
+      setInfoMessage(rawErr.message || 'Please verify your email to continue.');
+      setAuthMode('verify');
+      return;
+    }
+
+    throw new Error(typeof rawErr === 'string' ? rawErr : 'Authentication failed');
+  };
+
+  const handleVerifyCode = async () => {
+    const res = await fetch(`${API_BASE}/api/auth/verify-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: email.trim(),
+        code: verificationCode.trim(),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || 'Invalid verification code');
+    }
+
+    if (data.access_token) {
+      localStorage.setItem('authToken', data.access_token);
+      if (accountRole === 'staff') {
+        window.location.hash = '#/admin';
+      }
+      window.location.reload();
+    }
+  };
+
+  const handleResendCode = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/resend-code`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || 'Could not resend verification code');
+      }
+      setDevCodeHint(data.dev_verification_code || '');
+      setInfoMessage(data.message || 'A fresh 6-digit code has been sent.');
+    } catch (err) {
+      setError(err.message || 'Failed to resend code');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
     setError('');
     try {
-      const result = isRegister
-        ? await register(email, password, fullName)
-        : await login(email, password);
-      if (result.success) {
-        window.location.reload();
+      if (authMode === 'register') {
+        await handleRegister();
+      } else if (authMode === 'verify') {
+        await handleVerifyCode();
       } else {
-        setError(result.error || 'Authentication failed');
+        await handleLogin();
       }
     } catch (err) {
       setError(err.message || 'An error occurred');
@@ -33,122 +156,435 @@ export default function RedesignedLanding() {
   };
 
   const sampleItems = [
-    { id: 1, type: 'LOST', title: 'Black iPhone 14 Pro', location: 'Library, 3rd Floor', date: 'Oct 28', image: 'https://picsum.photos/id/669/400/500?grayscale' },
-    { id: 2, type: 'FOUND', title: 'Sony Headphones', location: 'Student Center', date: 'Oct 27', image: 'https://picsum.photos/id/177/400/500?grayscale' },
-    { id: 3, type: 'LOST', title: 'Blue Kanken Backpack', location: 'CS Building', date: 'Oct 26', image: 'https://picsum.photos/id/338/400/500?grayscale' },
-    { id: 4, type: 'FOUND', title: 'Galaxy Watch 5', location: 'Gym', date: 'Oct 25', image: 'https://picsum.photos/id/685/400/500?grayscale' },
-    { id: 5, type: 'LOST', title: 'Class Ring', location: 'Science Bldg', date: 'Oct 24', image: 'https://picsum.photos/id/550/400/500?grayscale' },
-    { id: 6, type: 'FOUND', title: 'AirPods Pro', location: 'Dorm', date: 'Oct 23', image: 'https://picsum.photos/id/665/400/500?grayscale' }
+    {
+      id: 1,
+      initials: 'JD',
+      author: 'Johnny Deep',
+      handle: '@student_1',
+      time: '14m ago',
+      type: 'LOST',
+      title: 'Nautica Bag',
+      location: 'CS Building',
+      tag: '#Bags',
+      description: 'Blue bag, with a notebook inside kinda looks like this.',
+      matchScore: '74% AI Match',
+      image: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=900&q=80'
+    },
+    {
+      id: 2,
+      initials: 'AU',
+      author: 'Admin User',
+      handle: '@student_2',
+      time: '32m ago',
+      type: 'LOST',
+      title: 'Huawei Smart watch',
+      location: 'Main Library, 2nd Floor',
+      tag: '#Electronics',
+      description: 'Red strap, and minor scratches near the crown.',
+      matchScore: '88% AI Match',
+      image: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=900&q=80'
+    }
   ];
 
-  const openModal = (isReg) => {
+  const openModal = (mode = 'login', role = 'student') => {
     setShowModal(true);
-    setIsRegister(isReg);
+    setAuthMode(mode);
+    setAccountRole(role);
     setError('');
+    setInfoMessage('');
   };
 
   return (
-    <div style={{ backgroundColor: '#0d060b', color: '#ffffff', fontFamily: 'Cabinet Grotesk, -apple-system, sans-serif' }}>
-      {/* Navigation */}
-      <nav style={{ position: 'fixed', top: '20px', left: 0, right: 0, zIndex: 100, padding: '0 28px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ fontSize: '18px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '-0.035em' }}>Gamit</div>
-        <button onClick={() => openModal(false)} aria-label="Open login modal" style={{ background: '#ff488b', color: '#0d060b', border: 'none', padding: '10px 20px', fontSize: '13px', fontWeight: 800, textTransform: 'uppercase', cursor: 'pointer', fontFamily: 'inherit' }}>Login</button>
-      </nav>
-
-      {/* HERO */}
-      <section style={{ position: 'relative', backgroundColor: '#470c35', minHeight: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'flex-start', paddingTop: '120px', paddingLeft: '20px', paddingRight: '20px', overflow: 'hidden' }}>
-        <div style={{ fontSize: 'clamp(80px, 12vw, 160px)', fontWeight: 800, lineHeight: 0.84, textTransform: 'lowercase', maxWidth: '62%', marginBottom: '60px', letterSpacing: '-0.035em' }}>find your stuff</div>
-        <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#ffffff', color: '#0d060b', padding: '32px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', height: '120px' }}>
-          <p style={{ fontSize: '16px', fontWeight: 400, maxWidth: '40ch', margin: 0, lineHeight: 1.5 }}>AI-powered visual matching brings lost campus belongings home in hours.</p>
-          <button onClick={() => openModal(true)} style={{ background: '#470c35', color: '#ffffff', border: 'none', padding: '16px 32px', fontSize: '16px', fontWeight: 800, textTransform: 'uppercase', cursor: 'pointer', fontFamily: 'inherit' }}>Start</button>
-        </div>
-      </section>
-
-      {/* Gallery */}
-      <section style={{ backgroundColor: '#0d060b', padding: '60px 20px', minHeight: '90vh' }}>
-        <div style={{ maxWidth: '1200px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '20px' }}>
-          {sampleItems.map(item => (
-            <div key={item.id} style={{ backgroundColor: '#1b0e17', borderRadius: '4px', overflow: 'hidden', cursor: 'pointer', transition: 'all 0.2s' }} onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; }} onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}>
-              <div style={{ position: 'relative', paddingBottom: '125%', overflow: 'hidden', backgroundColor: '#470c35' }}>
-                <img src={item.image} alt={item.title} style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'cover' }} loading="lazy" />
-                <div style={{ position: 'absolute', top: '8px', left: '8px', backgroundColor: item.type === 'LOST' ? '#ff488b' : '#1b0e17', color: item.type === 'LOST' ? '#0d060b' : '#ff488b', padding: '4px 10px', fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', border: item.type === 'FOUND' ? '1px solid #ff488b' : 'none' }}>{item.type}</div>
-              </div>
-              <div style={{ padding: '16px' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: 500, margin: 0, color: '#ffffff', marginBottom: '8px' }}>{item.title}</h3>
-                <div style={{ fontSize: '13px', color: '#9a8f97', marginBottom: '12px' }}><div>{item.location}</div><div>{item.date}</div></div>
-                <button style={{ width: '100%', background: '#ff488b', color: '#0d060b', border: 'none', padding: '10px', fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', cursor: 'pointer', fontFamily: 'inherit' }}>View</button>
-              </div>
+    <div className="min-h-screen bg-[#faf8f6] text-zinc-900 font-sans">
+      {/* Top Navbar */}
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-[#ece7e2]">
+        <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[#e85a3c] text-white font-extrabold flex items-center justify-center shadow-sm">
+              G
             </div>
+            <div>
+              <div className="font-bold text-sm leading-tight">Gamit</div>
+              <div className="text-[11px] text-zinc-500">campus feed</div>
+            </div>
+          </div>
+
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-zinc-600">
+            <a href="#preview-feed" className="text-zinc-900 font-semibold">Live Feed</a>
+            <a href="#how-it-works" className="hover:text-zinc-900 transition">How It Works</a>
+          </nav>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => openModal('login', 'student')}
+              className="text-sm font-semibold text-zinc-700 hover:text-zinc-900 px-3 py-2"
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => openModal('login', 'staff')}
+              className="hidden sm:inline-block text-sm font-medium text-zinc-500 hover:text-zinc-900 px-2.5 py-2"
+            >
+              Staff
+            </button>
+            <button
+              type="button"
+              onClick={() => openModal('register', 'student')}
+              className="bg-[#e85a3c] hover:bg-[#d64c2f] text-white text-sm font-semibold px-4 py-2 rounded-xl transition shadow-sm"
+            >
+              Join Feed
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Split Hero + Live Feed Preview */}
+      <main className="max-w-6xl mx-auto px-5 sm:px-8 py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+        <aside className="lg:col-span-5 lg:sticky lg:top-24 space-y-5">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#fff0ec] text-[#d9482b] text-xs font-semibold">
+            <Sparkles className="w-3.5 h-3.5" /> Ay, Gamit Ko &apos;To! · Live Campus Feed
+          </div>
+
+          <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-zinc-900 leading-[1.08]">
+            Your campus lost &amp; found, as a live social feed.
+          </h1>
+
+          <p className="text-base text-zinc-600 leading-relaxed">
+            Post a photo in seconds, boost urgent sightings to your campus feed, and let AI visual matching connect lost items back to their owners.
+          </p>
+
+          <div className="flex flex-wrap gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => openModal('register', 'student')}
+              className="bg-[#e85a3c] hover:bg-[#d64c2f] text-white text-sm font-semibold px-5 py-3 rounded-xl transition flex items-center gap-1.5 shadow-sm"
+            >
+              Post to the Feed <Plus className="w-4 h-4" />
+            </button>
+            <a
+              href="#preview-feed"
+              className="bg-white hover:bg-zinc-50 text-zinc-800 border border-[#e4e4e7] text-sm font-semibold px-5 py-3 rounded-xl transition"
+            >
+              Scroll Live Feed
+            </a>
+          </div>
+
+          <div id="how-it-works" className="pt-3 flex flex-wrap gap-5 text-xs text-zinc-500 border-t border-[#ece7e2]">
+            <span>✓ Campus-verified accounts</span>
+            <span>✦ AI photo matching</span>
+          </div>
+        </aside>
+
+        <section id="preview-feed" className="lg:col-span-7 space-y-5">
+          {sampleItems.map((item) => (
+            <article
+              key={item.id}
+              className="bg-white border border-[#ece7e2] rounded-2xl p-5 shadow-sm space-y-3.5"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-full bg-zinc-900 text-white text-xs font-bold flex items-center justify-center">
+                    {item.initials}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-semibold text-sm">{item.author}</span>
+                      <span className="text-xs text-zinc-400">{item.handle}</span>
+                      <span className="text-xs text-zinc-400">· {item.time}</span>
+                    </div>
+                    <div className="flex items-center gap-3 text-xs text-zinc-500 mt-0.5">
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="w-3 h-3 text-[#e85a3c]" /> {item.location}
+                      </span>
+                      <span className="text-zinc-400">{item.tag}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <span className="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase bg-rose-50 text-rose-700 border border-rose-200">
+                  {item.type}
+                </span>
+              </div>
+
+              <div>
+                <h2 className="text-lg font-bold text-zinc-900">{item.title}</h2>
+                <p className="text-sm text-zinc-600 mt-1">{item.description}</p>
+              </div>
+
+              <div className="relative rounded-xl overflow-hidden border border-[#ece7e2]">
+                <img
+                  src={item.image}
+                  alt={item.title}
+                  className="w-full max-h-[360px] object-cover"
+                />
+                <span className="absolute top-3 right-3 bg-zinc-900/85 text-white text-xs font-semibold px-3 py-1 rounded-full flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-[#ff8a70]" /> {item.matchScore}
+                </span>
+              </div>
+
+              <div className="pt-2.5 border-t border-[#f3efeb] flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openModal('login', 'student')}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#faf8f6] border border-[#ece7e2] text-zinc-700 flex items-center gap-1.5"
+                  >
+                    <Heart className="w-3.5 h-3.5" /> 0 Boost
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openModal('login', 'student')}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#faf8f6] border border-[#ece7e2] text-zinc-700 flex items-center gap-1.5"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#e85a3c]" /> AI Match
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openModal('login', 'student')}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#faf8f6] border border-[#ece7e2] text-zinc-700 flex items-center gap-1.5"
+                  >
+                    <Share2 className="w-3.5 h-3.5" /> Share
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openModal('login', 'student')}
+                  className="bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition flex items-center gap-1"
+                >
+                  View &amp; Claim <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </article>
           ))}
-        </div>
-      </section>
+        </section>
+      </main>
 
-      {/* How it works */}
-      <section style={{ backgroundColor: '#1b0e17', padding: '100px 20px', minHeight: '90vh' }}>
-        <div style={{ maxWidth: '1200px', margin: '0 auto', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '80px', alignItems: 'center' }}>
-          <div>
-            <h2 style={{ fontSize: 'clamp(40px, 4.4vw, 68px)', fontWeight: 800, lineHeight: 1.1, margin: 0, marginBottom: '32px', textTransform: 'lowercase', letterSpacing: '-0.035em' }}>how it works</h2>
-            <p style={{ fontSize: '16px', color: '#9a8f97', lineHeight: 1.6, maxWidth: '30ch' }}>Post your item. AI matches it with similar items. Get notified when we find a match.</p>
-          </div>
-          <div style={{ backgroundColor: '#ffffff', color: '#0d060b', padding: '40px', borderRadius: '4px' }}>
-            <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '24px', textTransform: 'uppercase' }}>Process</div>
-            <div style={{ fontSize: '13px', lineHeight: 1.8, fontFamily: 'monospace' }}>
-              <div style={{ marginBottom: '16px' }}><div style={{ fontWeight: 600 }}>Post</div><div style={{ color: '#6b7280' }}>Upload photo</div></div>
-              <div style={{ marginBottom: '16px' }}><div style={{ fontWeight: 600 }}>AI Matches</div><div style={{ color: '#6b7280' }}>5-30 minutes</div></div>
-              <div><div style={{ fontWeight: 600 }}>Connected</div><div style={{ color: '#6b7280' }}>You get results</div></div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* CTA Band */}
-      <a href="#signup" onClick={(e) => { e.preventDefault(); openModal(true); }} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', backgroundColor: '#ff488b', color: '#0d060b', textDecoration: 'none', cursor: 'pointer', transition: 'all 0.3s' }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#0d060b'; e.currentTarget.style.color = '#ff488b'; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#ff488b'; e.currentTarget.style.color = '#0d060b'; }}>
-        <div style={{ fontSize: 'clamp(80px, 20vw, 240px)', fontWeight: 800, lineHeight: 0.9, textTransform: 'lowercase', textAlign: 'center', letterSpacing: '-0.035em' }}>reclaim</div>
-      </a>
-
-      {/* Footer */}
-      <footer style={{ backgroundColor: '#1b0e17', color: '#9a8f97', padding: '80px 20px', minHeight: '90vh', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '40px', fontSize: '13px', lineHeight: 1.6 }}>
-          <div>Campus lost and found on AI</div>
-          <div style={{ textAlign: 'center' }}>3.2k items recovered</div>
-          <div style={{ textAlign: 'right' }}>8.4k members</div>
-        </div>
-        <div style={{ textAlign: 'center', fontSize: '12px', paddingTop: '40px', borderTop: '1px solid #470c35' }}><p>&copy; 2026 Ay, Gamit Ko To…</p></div>
-      </footer>
-
-      {/* Auth Modal */}
+      {/* Sign In / Join / Verify Modal */}
       {showModal && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 1000, backgroundColor: 'rgba(0, 0, 0, 0.9)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
-          <div style={{ backgroundColor: '#1b0e17', borderRadius: '4px', maxWidth: '400px', width: '100%', padding: '32px', boxShadow: '0 20px 60px rgba(255, 72, 139, 0.2)', position: 'relative' }}>
-            <button onClick={() => setShowModal(false)} style={{ position: 'absolute', top: '16px', right: '16px', background: 'none', border: 'none', fontSize: '24px', cursor: 'pointer', color: '#9a8f97' }} aria-label="Close modal">X</button>
-            <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#ffffff', margin: 0, marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '-0.035em' }}>{isRegister ? 'Join' : 'Login'}</h2>
-            <p style={{ fontSize: '14px', color: '#9a8f97', marginBottom: '24px' }}>{isRegister ? 'Connect with your campus' : 'Welcome back'}</p>
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {isRegister && (
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#9a8f97', marginBottom: '8px', textTransform: 'uppercase' }}>Name</label>
-                  <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="John Doe" required={isRegister} autoComplete="name" style={{ width: '100%', padding: '10px 12px', border: '1px solid #470c35', borderRadius: '4px', fontSize: '14px', fontFamily: 'inherit', backgroundColor: '#0d060b', color: '#ffffff' }} />
+        <div className="fixed inset-0 z-50 bg-zinc-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-[#ece7e2] rounded-3xl max-w-md w-full p-7 shadow-2xl relative">
+            <button
+              type="button"
+              onClick={() => setShowModal(false)}
+              aria-label="Close modal"
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-600 flex items-center justify-center"
+            >
+              ✕
+            </button>
+
+            <div className="flex items-center gap-2.5 mb-4">
+              <div className="w-8 h-8 rounded-xl bg-[#e85a3c] text-white font-bold flex items-center justify-center">
+                G
+              </div>
+              <span className="font-bold text-sm">Gamit Campus Feed</span>
+            </div>
+
+            {authMode !== 'verify' && (
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#faf8f6] border border-[#ece7e2] mb-5">
+                {['student', 'staff'].map((roleOption) => (
+                  <button
+                    key={roleOption}
+                    type="button"
+                    onClick={() => {
+                      setAccountRole(roleOption);
+                      setError('');
+                    }}
+                    className={`py-2 rounded-lg text-xs font-bold capitalize transition ${
+                      accountRole === roleOption
+                        ? 'bg-white text-zinc-900 shadow-sm border border-[#ece7e2]'
+                        : 'text-zinc-500 hover:text-zinc-800'
+                    }`}
+                  >
+                    {roleOption} Portal
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <h2 className="text-2xl font-extrabold text-zinc-900 mb-1">
+              {authMode === 'verify'
+                ? 'Verify Your Email'
+                : authMode === 'register'
+                ? `Create ${accountRole === 'staff' ? 'Staff' : 'Student'} Account`
+                : `${accountRole === 'staff' ? 'Staff' : 'Student'} Sign In`}
+            </h2>
+            <p className="text-sm text-zinc-500 mb-6">
+              {authMode === 'verify'
+                ? infoMessage || `Enter the 6-digit code sent to ${email}.`
+                : authMode === 'register'
+                ? accountRole === 'staff'
+                  ? 'Register with an authorized employee number and verify your email.'
+                  : 'Register with your Student ID and verify your email to post or claim.'
+                : 'Welcome back—sign in to view live matches and claims.'}
+            </p>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {authMode === 'verify' ? (
+                <>
+                  {devCodeHint && (
+                    <div className="p-3 rounded-xl bg-[#fff0ec] border border-[#f7c5b8] text-[#d9482b] text-xs font-semibold flex items-center gap-2">
+                      <MailCheck className="w-4 h-4 shrink-0" />
+                      <span>Dev code: {devCodeHint}</span>
+                    </div>
+                  )}
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                      6-Digit Verification Code
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={verificationCode}
+                      onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="123456"
+                      required
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#e4e4e7] bg-[#faf8f6] text-center text-lg font-bold tracking-[0.35em] focus:outline-none focus:border-[#e85a3c]"
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  {authMode === 'register' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Full Name</label>
+                      <input
+                        type="text"
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="Juan Dela Cruz"
+                        required
+                        autoComplete="name"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#e4e4e7] bg-[#faf8f6] text-sm focus:outline-none focus:border-[#e85a3c]"
+                      />
+                    </div>
+                  )}
+
+                  {authMode === 'register' && accountRole === 'student' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Student ID</label>
+                      <input
+                        type="text"
+                        value={studentId}
+                        onChange={(e) => setStudentId(e.target.value)}
+                        placeholder="e.g., 2023-00145"
+                        required
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#e4e4e7] bg-[#faf8f6] text-sm focus:outline-none focus:border-[#e85a3c]"
+                      />
+                    </div>
+                  )}
+
+                  {authMode === 'register' && accountRole === 'staff' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Employee Number</label>
+                      <input
+                        type="text"
+                        value={employeeNumber}
+                        onChange={(e) => setEmployeeNumber(e.target.value)}
+                        placeholder="e.g., EMP-1001"
+                        required
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#e4e4e7] bg-[#faf8f6] text-sm focus:outline-none focus:border-[#e85a3c]"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Email</label>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder={accountRole === 'staff' ? 'staff@campus.edu' : 'student@campus.edu'}
+                      required
+                      autoComplete="email"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#e4e4e7] bg-[#faf8f6] text-sm focus:outline-none focus:border-[#e85a3c]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Password</label>
+                    <input
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      required
+                      autoComplete="current-password"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#e4e4e7] bg-[#faf8f6] text-sm focus:outline-none focus:border-[#e85a3c]"
+                    />
+                  </div>
+                </>
+              )}
+
+              {error && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                  {error}
                 </div>
               )}
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#9a8f97', marginBottom: '8px', textTransform: 'uppercase' }}>Email</label>
-                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="student@campus.edu" required autoComplete="email" style={{ width: '100%', padding: '10px 12px', border: '1px solid #470c35', borderRadius: '4px', fontSize: '14px', fontFamily: 'inherit', backgroundColor: '#0d060b', color: '#ffffff' }} />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#9a8f97', marginBottom: '8px', textTransform: 'uppercase' }}>Password</label>
-                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="--------" required autoComplete="current-password" spellCheck={false} style={{ width: '100%', padding: '10px 12px', border: '1px solid #470c35', borderRadius: '4px', fontSize: '14px', fontFamily: 'inherit', backgroundColor: '#0d060b', color: '#ffffff' }} />
-              </div>
-              {error && <div style={{ padding: '12px', backgroundColor: 'rgba(255, 72, 139, 0.1)', border: '1px solid #ff488b', borderRadius: '4px', color: '#ff488b', fontSize: '13px' }}>{error}</div>}
-              <button type="submit" disabled={loading} style={{ background: '#ff488b', color: '#0d060b', border: 'none', padding: '12px 16px', fontSize: '13px', fontWeight: 800, textTransform: 'uppercase', borderRadius: '4px', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.7 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', fontFamily: 'inherit' }}>
-                {loading ? (<><Loader className="w-4 h-4 animate-spin" aria-label="Loading" />{isRegister ? 'Creating...' : 'Logging in...'}</>) : (isRegister ? 'Create Account' : 'Login')}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full bg-[#e85a3c] hover:bg-[#d64c2f] disabled:opacity-60 text-white font-semibold py-2.5 rounded-xl text-sm transition flex items-center justify-center gap-2"
+              >
+                {loading ? (
+                  <>
+                    <Loader className="w-4 h-4 animate-spin" />
+                    {authMode === 'verify'
+                      ? 'Verifying...'
+                      : authMode === 'register'
+                      ? 'Creating Account...'
+                      : 'Signing in...'}
+                  </>
+                ) : authMode === 'verify' ? (
+                  'Verify & Continue'
+                ) : authMode === 'register' ? (
+                  'Create Account'
+                ) : (
+                  'Sign In'
+                )}
               </button>
             </form>
-            <div style={{ marginTop: '24px', textAlign: 'center' }}>
-              <p style={{ fontSize: '13px', color: '#9a8f97' }}>{isRegister ? 'Already member?' : 'New here?'}{' '}<button onClick={() => { setIsRegister(!isRegister); setError(''); }} aria-label={isRegister ? 'Switch to login' : 'Switch to register'} style={{ background: 'none', border: 'none', color: '#ff488b', fontWeight: 700, cursor: 'pointer', fontSize: '13px', textTransform: 'uppercase', fontFamily: 'inherit' }}>{isRegister ? 'Login' : 'Register'}</button></p>
-            </div>
-            <div style={{ marginTop: '24px', padding: '12px', backgroundColor: 'rgba(71, 12, 53, 0.3)', border: '1px solid #470c35', borderRadius: '4px' }}>
-              <p style={{ fontSize: '11px', color: '#9a8f97', margin: 0 }}><strong style={{ color: '#ff488b' }}>Demo:</strong> testuser@example.com / testpassword123</p>
-            </div>
+
+            {authMode === 'verify' ? (
+              <div className="mt-5 flex items-center justify-between text-xs text-zinc-500">
+                <button
+                  type="button"
+                  onClick={handleResendCode}
+                  disabled={loading}
+                  className="inline-flex items-center gap-1 text-[#e85a3c] font-semibold hover:underline"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> Resend Code
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setError('');
+                  }}
+                  className="text-zinc-600 font-semibold hover:underline"
+                >
+                  Back to Sign In
+                </button>
+              </div>
+            ) : (
+              <div className="mt-5 text-center text-xs text-zinc-500">
+                {authMode === 'register' ? 'Already have an account?' : "Don't have an account?"}{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode(authMode === 'register' ? 'login' : 'register');
+                    setError('');
+                  }}
+                  className="text-[#e85a3c] font-semibold hover:underline"
+                >
+                  {authMode === 'register' ? 'Sign In' : 'Join Feed'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

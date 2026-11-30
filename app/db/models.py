@@ -64,6 +64,11 @@ class User(SQLModel, table=True):
     full_name: Optional[str] = Field(default=None, nullable=True)
     hashed_password: str = Field(nullable=False)
     role: Role = Field(default=Role.STUDENT, nullable=False)
+    student_id: Optional[str] = Field(default=None, index=True, unique=True, nullable=True)
+    employee_number: Optional[str] = Field(default=None, index=True, unique=True, nullable=True)
+    is_email_verified: bool = Field(default=False, nullable=False)
+    verification_code: Optional[str] = Field(default=None, nullable=True)
+    verification_expires_at: Optional[datetime] = Field(default=None, nullable=True)
     is_active: bool = Field(default=True)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -120,6 +125,7 @@ class Claim(SQLModel, table=True):
     # Optional photo of the item taken by the claimant as ownership proof
     proof_image: Optional[str] = Field(default=None, max_length=500)
 
+
 # ----------------------------------------------------------------------
 # Match Table – stores CLIP similarity results between opposite‑type items
 # ----------------------------------------------------------------------
@@ -142,14 +148,14 @@ class Match(SQLModel, table=True):
     # Optional relationships for convenience (not required for queries)
     # We explicitly specify foreign_keys to disambiguate which FK each relationship uses
     item: Item = Relationship(
-        back_populates=None, 
+        back_populates=None,
         sa_relationship_kwargs={
             "lazy": "selectin",
             "foreign_keys": "Match.item_id"
         }
     )
     candidate: Item = Relationship(
-        back_populates=None, 
+        back_populates=None,
         sa_relationship_kwargs={
             "lazy": "selectin",
             "foreign_keys": "Match.candidate_id"
